@@ -66,6 +66,16 @@ def _is_seedance_25(model):
     return bool(re.search(r"(?<![a-z0-9])seedance[ _-]*2[._-]5(?![0-9])", model, re.I))
 
 
+def _seedance_25_full_durations(model):
+    if not _is_seedance_25(model):
+        return None
+    if re.search(r"线路\s*[134]$|[（(]\s*满血版\s*-\s*按秒\s*[）)]$", model):
+        return range(4, 31)
+    if re.search(r"[（(]\s*满血版\s*[）)]$", model):
+        return range(10, 31)
+    return None
+
+
 def video_model(value):
     model = catalog_model(value)
     legacy = re.fullmatch(r"seedance-2\.0-?(fast|mini)?", model, re.I)
@@ -82,11 +92,7 @@ def video_duration(model, value):
     except (TypeError, ValueError, OverflowError):
         duration = 0
     family = "seedance2.5" if _is_seedance_25(model) else model
-    allowed = _DURATIONS[family]
-    if family == "seedance2.5" and re.search(r"线路\s*1$", model):
-        allowed = range(4, 31)
-    if family == "seedance2.5" and re.search(r"[（(]\s*满血版\s*[）)]$", model):
-        allowed = range(10, 31)
+    allowed = _seedance_25_full_durations(model) or _DURATIONS[family]
     if duration in allowed:
         return duration
     label = f"{allowed.start}–{allowed.stop - 1}" if isinstance(allowed, range) else "/".join(map(str, allowed))
@@ -104,7 +110,12 @@ def _video_settings(payload, model):
     ratio = str(payload.aspect_ratio or "16:9").strip()
     if ratio not in ratios:
         raise HTTPException(400, f"6789API 视频接口不支持比例「{ratio or '未选择'}」。可用比例为 {'、'.join(ratios)}。")
-    options = ("768p", "1080p", "2k", "4k") if h3 else ("720p",)
+    if h3:
+        options = ("768p", "1080p", "2k", "4k")
+    elif _seedance_25_full_durations(model):
+        options = ("720p", "1080p")
+    else:
+        options = ("720p",)
     resolution = str(payload.resolution or options[0]).strip().lower()
     if resolution.isdecimal():
         resolution += "p"

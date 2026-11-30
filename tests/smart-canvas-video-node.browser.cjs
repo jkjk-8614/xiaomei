@@ -38,7 +38,8 @@ async function fixture(t, options={}){
             return route.fulfill({contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#c7d2fe"/></svg>'});
         }
         if(pathname === '/api/config') return route.fulfill({json:{api_providers:[
-            {id:'fixture', name:'Fixture', enabled:true, protocol:'openai', chat_models:['fixture-chat'], image_models:['fixture-image'], video_models:['fixture-video']}
+            {id:'fixture', name:'Fixture', enabled:true, protocol:'openai', chat_models:['fixture-chat'], image_models:['fixture-image'], video_models:['fixture-video']},
+            ...(options.providers || []),
         ], comfy_instances:[]}});
         if(pathname === '/api/canvases/video-node'){
             if(request.method() === 'PUT') stored = {...stored, ...request.postDataJSON()};
@@ -143,6 +144,85 @@ test('smart canvas has a standalone video generation node', {timeout:120000}, as
     });
 });
 
+test('6789 Seedance 2.5 sends the duration and 1080P selected in the video panel', async t => {
+    const model = 'seedance2.5（满血版）线路3';
+    const {page, calls} = await fixture(t, {providers:[{
+        id:'api-6789', name:'6789API', enabled:true, protocol:'openai',
+        base_url:'https://www.6789api.top', video_models:[model],
+    }]});
+    await selectVideoReferences(page, [{url:'/fixture-images/source.png', kind:'image'}]);
+    await page.locator('.video-model-control .image-model-trigger').click();
+    await page.locator('.video-model-control [data-smart-param="videoProvider"][data-smart-value="api-6789"]').click();
+    await page.waitForFunction(model => settings.videoModel === model, model);
+
+    const trigger = page.locator('.video-generation-settings-trigger');
+    await trigger.click();
+    const panel = page.locator('.video-generation-settings-popover');
+    const duration = panel.locator('[data-video-duration-range]');
+    assert.equal(await duration.isEnabled(), true);
+    assert.equal(await duration.getAttribute('min'), '4');
+    assert.equal(await duration.getAttribute('max'), '30');
+    await panel.getByRole('button', {name:'1080P', exact:true}).click();
+    await duration.fill('17');
+    await panel.getByRole('button', {name:'延长时长', exact:true}).click();
+    assert.match(await trigger.innerText(), /1080P · 18s/);
+
+    await page.locator('#runBtn').click();
+    await page.waitForFunction(() => !smartNodeInFlight(nodes.find(node => node.id === 'legacy-video')));
+    const {body} = calls.find(call => call.path === '/api/canvas-video');
+    assert.equal(body.model, model);
+    assert.equal(body.duration, 18);
+    assert.equal(body.resolution, '1080p');
+    assert.equal(body.images[0].url, '/fixture-images/source.png');
+});
+
+test('smart video keeps one pending slot and can be cancelled', {timeout:60000}, async t => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => release());
+    const {page, calls} = await fixture(t, {
+        videoHandler: async route => {
+            await gate;
+            return route.fulfill({json:{videos:['/output/video-node.mp4']}}).catch(() => {});
+        },
+    });
+    await page.evaluate(() => {
+        selectedId = 'legacy-video';
+        selectedIds = [];
+        settings = smartSettingsForNode(nodes.find(node => node.id === 'legacy-video'));
+        settings.apiKind = 'video';
+        settings.count = 2;
+        updateComposer();
+    });
+    await page.locator('#runBtn').click();
+    await page.waitForFunction(() => nodes.find(node => node.id === 'legacy-video')?.pending > 0);
+    const pending = await page.evaluate(() => {
+        const card = document.querySelector('[data-id="legacy-video"]');
+        const node = nodes.find(item => item.id === 'legacy-video');
+        return {
+            count: node.pending,
+            cells: card.querySelectorAll('.loading-cell').length,
+            cancel: card.querySelectorAll('[data-cancel-video-run]').length,
+        };
+    });
+    assert.equal(pending.count, 1);
+    assert.equal(pending.cells, 1);
+    assert.equal(pending.cancel, 1);
+
+    await page.locator('[data-id="legacy-video"] [data-cancel-video-run]').click();
+    await page.waitForFunction(() => !smartNodeInFlight(nodes.find(node => node.id === 'legacy-video')));
+    const cancelled = await page.evaluate(() => {
+        const node = nodes.find(item => item.id === 'legacy-video');
+        return {error:node.runError, pending:node.pending, title:node.title, inFlight:smartNodeInFlight(node)};
+    });
+    assert.equal(cancelled.pending, 0);
+    assert.equal(cancelled.inFlight, false);
+    assert.match(cancelled.error, /已取消生成视频/);
+    assert.equal(cancelled.title, '视频');
+    assert.ok(calls.some(call => call.path.startsWith('/api/canvas-video-tasks/') && call.path.endsWith('/cancel')));
+    release();
+});
+
 for(const outcome of ['failed','succeeded']){
     test(`video ${outcome} updates the current node after canvas sync`, {timeout:30000}, async t => {
         let release;
@@ -186,3 +266,75 @@ for(const outcome of ['failed','succeeded']){
         assert.equal(calls.filter(c=>c.path==='/api/canvas-video').length,1);
     });
 }
+
+
+async function selectVideoReferences(page, references){
+    await page.evaluate(references => {
+        nodes.find(node => node.id === 'source').images = references;
+        canvas.connections = [{from:'source', to:'legacy-video', kind:'input'}];
+        canvasUsesConnections = true;
+        selectedId = 'legacy-video';
+        selectedIds = [];
+        render();
+        updateComposer();
+    }, references);
+    await page.waitForFunction(count => document.querySelectorAll('#inputThumbsRow .input-thumb').length === count, references.length);
+}
+
+test('smart video cloud upload retries failed media and consumes only the references submitted', async t => {
+    const {page, calls} = await fixture(t);
+    const first = {url:'/api/storage-files/generated/detail_crop.png', originalLocalUrl:'/assets/original.png', name:'detail_crop.png', kind:'image'};
+    const second = {url:'/assets/other.png', kind:'image'};
+    const uploads = [];
+    let failSecond = true;
+    await page.route('**/api/cloud-video/upload', route => {
+        const request = route.request().postDataJSON();
+        uploads.push(request);
+        if(request.url === second.url && failSecond){
+            failSecond = false;
+            return route.fulfill({status:502, json:{detail:'temporary upload failure'}});
+        }
+        const name = request.url.split('/').at(-1);
+        return route.fulfill({json:{url:`https://media.test/${name}`, expires:'72h'}});
+    });
+    await selectVideoReferences(page, [first, second]);
+
+    await assert.rejects(page.evaluate(() => uploadCurrentSmartVideosToCloud()), /temporary upload failure/);
+    const links = await page.evaluate(() => Promise.all([
+        uploadCurrentSmartVideosToCloud(), uploadCurrentSmartVideosToCloud(),
+    ]));
+    const firstLink = 'https://media.test/detail_crop.png';
+    const secondLink = 'https://media.test/other.png';
+    assert.deepEqual(links, [[firstLink, secondLink], [firstLink, secondLink]]);
+    assert.deepEqual(uploads, [first.url, second.url, second.url].map(url => ({url, service:'auto'})));
+
+    const run = refs => page.evaluate(refs => runApiVideoGeneration('Animate', refs, settings), refs);
+    await run([first]);
+    await run([second]);
+    await run([first]);
+    const sent = calls.filter(call => call.path === '/api/canvas-video').map(call => call.body.images[0].url);
+    assert.deepEqual(sent, [firstLink, secondLink, first.url]);
+});
+
+test('smart video keeps manual links and source order after saving and reopening', async t => {
+    const {page, calls, stored} = await fixture(t);
+    const references = [{url:'/assets/first.png', kind:'image'}, {url:'/assets/second.png', kind:'image'}];
+    const urls = ['https://media.test/first.png', 'asset://asset-second'];
+    await selectVideoReferences(page, references);
+    const dialog = page.evaluate(() => setCurrentSmartManualVideoUrl());
+    await page.locator('#assetDialogInput').fill(urls.join('\n'));
+    await page.locator('#assetDialogOk').click();
+    assert.equal(await dialog, urls[0]);
+    await page.evaluate(() => saveCanvas());
+    const saved = stored().nodes.find(node => node.id === 'legacy-video').runSettings.videoTempShLinks;
+    assert.deepEqual(saved, references.map((ref,index) => ({source:ref.url, url:urls[index], manual:true})));
+    await page.reload();
+    await page.waitForFunction(() => canvas?.id === 'video-node');
+    await page.evaluate(refs => {
+        const node = nodes.find(node => node.id === 'legacy-video');
+        return runApiVideoGeneration('Animate', refs, {...node.runSettings, videoMode:'omni'});
+    }, references);
+    const payload = calls.find(call => call.path === '/api/canvas-video').body;
+    assert.deepEqual(payload.images.map(image => image.url), urls);
+    assert.deepEqual(payload.videos, urls);
+});

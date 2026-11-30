@@ -5429,29 +5429,35 @@ function scnetVideoOptions(model){
         ratios:ratios.map(v=>[v,v === 'adaptive' ? 'Auto' : v]),
         resolutions:(family === 'happyhorse' ? ['720p','1080p'] : ['480p','720p','1080p']).map(v=>[v,v.toUpperCase()])};
 }
-function seedance6789DurationOptions(model){
-    const value = String(model || '').trim().toLowerCase();
-    // Muse 每条固定约 10 秒，上游不接受其它时长。
-    if(isMuseVideoModel(value)) return [10];
-    if(/(?:^|[^a-z0-9])seedance[ _-]*2[._-]5(?![0-9])/.test(value)){
-        if(/线路\s*1$/.test(value)) return Array.from({length:27}, (_, index) => index + 4);
-        if(/[（(]\s*满血版\s*[）)]$/.test(value)) return Array.from({length:21}, (_, index) => index + 10);
-        return [30];
-    }
-    if(/^seedance-?2\.0-?mini$/.test(value)) return [5, 10];
-    if(/^seedance-?2\.0(?:-?fast)?$/.test(value)) return [5, 10, 15];
-    return null;
-}
 function video6789Options(model){
+    const id = String(model || '').trim().toLowerCase();
     const h3 = isMiniMaxH3VideoModel(model);
     const muse = isMuseVideoModel(model);
+    let durations = null;
+    let resolutions = ['720p'];
+    if(h3){
+        durations = Array.from({length:11}, (_, index) => index + 5);
+        resolutions = ['768p','1080p','2k','4k'];
+    }else if(muse){
+        durations = [10];
+    }else if(/(?:^|[^a-z0-9])seedance[ _-]*2[._-]5(?![0-9])/.test(id)){
+        let minimum = 30;
+        if(/线路\s*[134]$|[（(]\s*满血版\s*-\s*按秒\s*[）)]$/.test(id)) minimum = 4;
+        else if(/[（(]\s*满血版\s*[）)]$/.test(id)) minimum = 10;
+        durations = Array.from({length:31-minimum}, (_, index) => index + minimum);
+        if(minimum < 30) resolutions.push('1080p');
+    }else if(/^seedance-?2\.0-?mini$/.test(id)){
+        durations = [5, 10];
+    }else if(/^seedance-?2\.0(?:-?fast)?$/.test(id)){
+        durations = [5, 10, 15];
+    }
     // Muse 不支持 21:9，但支持竖版 3:2 / 2:3。
     const ratios = muse ? ['16:9','9:16','1:1','4:3','3:4','3:2','2:3'] : ['16:9','9:16','1:1','4:3','3:4','21:9'];
     if(h3) ratios.push('3:2','2:3');
     return {
-        durations:h3 ? Array.from({length:11}, (_, index) => index + 5) : seedance6789DurationOptions(model),
+        durations,
         ratios:ratios.map(value => [value,value]),
-        resolutions:(h3 ? ['768p','1080p','2k','4k'] : ['720p']).map(value => [value,value.toUpperCase()])
+        resolutions:resolutions.map(value => [value,value.toUpperCase()])
     };
 }
 function normalize6789VideoSettings(target){

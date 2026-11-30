@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 import main
 
@@ -88,7 +88,7 @@ class ProductRetouchModelTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
-    def test_seedream_product_retouch_preserves_source_aspect_ratio_and_finishes(self):
+    def test_seedream_product_retouch_saves_provider_pixels_without_background_removal(self):
         async def scenario(root):
             provider = {
                 "id": "api-6789",
@@ -103,8 +103,13 @@ class ProductRetouchModelTests(unittest.TestCase):
             source_path = Path(root, "product.png")
             Image.new("RGB", (800, 1000), (210, 180, 140)).save(source_path)
 
+            model_output = Image.new("RGB", (1632, 2048), "white")
+            frame = ImageDraw.Draw(model_output)
+            frame.rectangle((200, 200, 1432, 1848), fill="#54301E")
+            frame.rectangle((260, 260, 1372, 1788), fill="#DDD3C7")
+            frame.rectangle((380, 380, 1252, 1668), fill="white")
             out_buf = BytesIO()
-            Image.new("RGB", (1632, 2048), (212, 182, 142)).save(out_buf, format="PNG")
+            model_output.save(out_buf, format="PNG")
             out_b64 = base64.b64encode(out_buf.getvalue()).decode("ascii")
             requests = []
 
@@ -112,6 +117,8 @@ class ProductRetouchModelTests(unittest.TestCase):
                 requests.append(request)
                 return httpx.Response(200, json={"data": [{"b64_json": out_b64}]})
 
+            ready_cutout = mock.AsyncMock(side_effect=AssertionError("精修不应加载抠图模型"))
+            run_cutout = mock.Mock(side_effect=AssertionError("精修不应调用抠图"))
             client_type = httpx.AsyncClient
             with (
                 mock.patch.multiple(
@@ -119,7 +126,8 @@ class ProductRetouchModelTests(unittest.TestCase):
                     get_api_provider=mock.Mock(return_value=provider),
                     get_api_provider_exact=mock.Mock(return_value=provider),
                     api_headers=mock.Mock(return_value={}),
-                    _ready_background_removal_model=mock.AsyncMock(side_effect=main.HTTPException(status_code=503, detail="no matte")),
+                    _ready_background_removal_model=ready_cutout,
+                    _remove_background_image_from_path=run_cutout,
                     OUTPUT_OUTPUT_DIR=root,
                     CANVAS_TASKS_FILE=str(Path(root, "tasks.json")),
                     CANVAS_TASKS={},
@@ -134,34 +142,59 @@ class ProductRetouchModelTests(unittest.TestCase):
                 ),
             ):
                 async with client_type(transport=httpx.ASGITransport(app=main.app), base_url="http://127.0.0.1") as client:
-                    response = await client.post(
+                    payload = {
+                        "prompt": "产品精修",
+                        "provider_id": "api-6789",
+                        "model": "seedream-5.5",
+                        "n": 1,
+                        "size": "1632x2048",
+                        "resolution": "2k",
+                        "aspect_ratio": "source",
+                        "reference_images": [{"url": "/output/product.png"}],
+                        "history_source": "canvas",
+                    }
+                    for background, method in (
+                        ("original", "reference-preserve"), ("white", "model-generated-white"),
+                    ):
+                        with self.subTest(background=background):
+                            response = await client.post(
+                                "/api/canvas-image-tasks",
+                                json={**payload, "product_retouch": {"category": "general", "background": background}},
+                            )
+                            self.assertEqual(response.status_code, 200, response.text)
+                            task_id = response.json()["task_id"]
+                            await main.CANVAS_IMAGE_BACKGROUND_TASKS[task_id]
+                            task = (await client.get(f"/api/canvas-image-tasks/{task_id}")).json()
+                            self.assertEqual(task["status"], "succeeded", task.get("error"))
+                            result = task["result"]
+                            self.assertEqual(result["model"], "seedream-5.5")
+                            self.assertEqual(result["params"]["size"], "1632x2048")
+                            record, = result["product_retouch"]
+                            self.assertEqual(record["background_method"], method)
+                            self.assertEqual(record["validation"]["status"], "unknown")
+                            url, = result["images"]
+                            with Image.open(main.output_file_from_url(url)) as saved:
+                                self.assertIsNone(ImageChops.difference(saved.convert("RGB"), model_output).getbbox())
+
+                    missing = await client.post(
                         "/api/canvas-image-tasks",
                         json={
-                            "prompt": "产品精修",
-                            "provider_id": "api-6789",
-                            "model": "seedream-5.5",
-                            "n": 1,
-                            "size": "1632x2048",
-                            "resolution": "2k",
-                            "aspect_ratio": "source",
-                            "reference_images": [{"url": "/output/product.png"}],
-                            "product_retouch": {"category": "general", "background": "original"},
-                            "history_source": "canvas",
+                            **payload,
+                            "reference_images": [{"url": "/output/missing.png"}],
+                            "product_retouch": {"category": "general", "background": "white"},
                         },
                     )
-                    self.assertEqual(response.status_code, 200, response.text)
-                    task_id = response.json()["task_id"]
-                    await main.CANVAS_IMAGE_BACKGROUND_TASKS[task_id]
-                    task = (await client.get(f"/api/canvas-image-tasks/{task_id}")).json()
-                    self.assertEqual(task["status"], "succeeded", task.get("error"))
-                    self.assertEqual(task["result"]["model"], "seedream-5.5")
-                    self.assertEqual(len(task["result"]["product_retouch"]), 1)
-                    self.assertEqual(task["result"]["params"]["size"], "1632x2048")
+                    self.assertEqual(missing.status_code, 400, missing.text)
 
-            self.assertEqual(len(requests), 1)
-            self.assertEqual(requests[0].url.path, "/v1/images/edits")
-            self.assertIn(b'name="model"\r\n\r\nseedream-5.5\r\n', requests[0].content)
-            self.assertIn(b'name="size"\r\n\r\n1632x2048\r\n', requests[0].content)
+            ready_cutout.assert_not_called()
+            run_cutout.assert_not_called()
+            self.assertEqual(len(requests), 2)
+            for request in requests:
+                self.assertEqual(request.url.path, "/v1/images/edits")
+                self.assertIn(b'name="model"\r\n\r\nseedream-5.5\r\n', request.content)
+                self.assertIn(b'name="size"\r\n\r\n1632x2048\r\n', request.content)
+            self.assertIn("保留原始背景".encode("utf-8"), requests[0].content)
+            self.assertIn("不透明的纯白色（#FFFFFF）".encode("utf-8"), requests[1].content)
 
         with tempfile.TemporaryDirectory(prefix="retouch-seedream-") as root:
             asyncio.run(scenario(root))

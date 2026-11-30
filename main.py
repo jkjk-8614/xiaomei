@@ -28851,21 +28851,14 @@ async def prepare_product_retouch(payload, preflight=False):
     provider = get_api_provider_exact(payload.provider_id)
     caps = product_fidelity_capabilities(provider, payload.model)
     try:
-        config = ProductRetouchService.validate(payload, provider, caps)
-        segment = None
-        try:
-            model, model_path = await _ready_background_removal_model()
-            segment = lambda path: _remove_background_image_from_path(path, model, model_path, False)[0]
-        except HTTPException:
-            if config['background'] == 'white':
-                raise
         if preflight:
+            config = ProductRetouchService.validate(payload, provider, caps)
             from product_fidelity import load_image
             source = await asyncio.to_thread(load_image, payload.reference_images[0].url, output_file_from_url)
             with source:
                 return product_retouch_aspect_ratio(source, config, caps)
         context = await asyncio.to_thread(ProductRetouchService.prepare, payload, provider, caps,
-                                          output_file_from_url, segment)
+                                          output_file_from_url)
         context['submitted_aspect_ratio'] = product_retouch_aspect_ratio(context['source'], context['config'], caps)
         return context
     except (ValueError, TypeError) as exc:
@@ -29756,7 +29749,7 @@ async def create_canvas_image_task(payload: OnlineImageRequest):
         validate_gpt_image_gif_request(payload, provider, model)
         validate_gpt_image_svg_request(payload, provider, model)
     if payload.product_retouch:
-        # Fail before a paid task is created if the model, source or matte is unavailable.
+        # Validate the model and source before creating the paid task.
         retouch_ratio = await prepare_product_retouch(payload, preflight=True)
     task_id = f"canvas_img_{uuid.uuid4().hex}"
     if payload.resolution and payload.output_format != "gif" and not (payload.product_retouch and not retouch_ratio):

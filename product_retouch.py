@@ -195,11 +195,11 @@ class ProductRetouchService:
         if config['protect_logo']:
             lines.append('逐一保留原有文字、Logo、标签、印刷、字形、大小和位置；不可辨认的字符不重写。')
         lines.append('尽可能保留原始背景内容、场景、构图和阴影，不替换背景。' if config['background'] == 'original'
-                     else '背景将由本地主体分割后合成纯白；保持原主体位置、自然边缘、透明区域及接触关系，不生成新场景。')
+                     else '将商品外部的背景生成为不透明的纯白色（#FFFFFF）。保留商品的完整边缘和透明材质，商品内部按精修方案处理。')
         if aspect_ratio:
             lines.append(f'输出画幅为 {aspect_ratio}。通过调整产品周围的留白适配画幅，保持产品自身的长宽比和完整边缘。')
         if config.get('region'):
-            lines.append(f"只精修归一化区域 {config['region']} 内的材质、光影和纹理，保持区域外内容。")
+            lines.append(f"只在归一化区域 {config['region']} 内执行精修要求，保持区域外内容。")
         return '\n'.join(lines)
 
     @staticmethod
@@ -225,38 +225,29 @@ class ProductRetouchService:
         return config
 
     @classmethod
-    def prepare(cls, payload, provider, caps, resolve, segment=None):
+    def prepare(cls, payload, provider, caps, resolve):
         config = cls.validate(payload, provider, caps)
         url = payload.reference_images[0].url
         source = load_image(url, resolve)
+        if source.getchannel('A').getextrema()[1] <= 32:
+            source.close()
+            raise ValueError('原图没有可见内容，请更换商品原图')
         warnings = []
         if min(source.size) < 512:
             warnings.append('原图较低清，文字、Logo、螺纹、车线及细小部件可能无法确认，请对照原图逐项检查。')
-        mask = None
-        if source.getchannel('A').getextrema()[0] < 255:
-            mask = source.getchannel('A')
-        elif segment:
-            cutout = segment(resolve(url))
-            mask = cutout.getchannel('A')
-            cutout.close()
-        if config['background'] == 'white' and mask is None:
-            raise ValueError('白底精修需要本地主体分割，请先在“去背景”入口完成模型下载')
-        if mask is not None and not mask.point(lambda p: 255 if p > 32 else 0).getbbox():
-            raise ValueError('未识别到商品主体，请替换图片或先检查去背景结果')
-        if config['category'] == 'glass' and config['background'] == 'white':
-            warnings.append('透明玻璃的折射、半透明边缘和原背景残色需人工检查。')
         warnings.append('文字、Logo 和部件语义尚未自动核验，请使用原图对比；保护选项属于模型约束，不保证逐像素不变。')
-        return dict(config=config, source=source, source_url=url, mask=mask, segment=segment,
+        return dict(config=config, source=source, source_url=url,
                     resolution=payload.resolution, model=payload.model, provider_id=provider['id'], warnings=warnings)
 
     @staticmethod
-    def geometry(source_mask, output_mask):
-        if source_mask is None or output_mask is None:
-            return dict(status='unknown', reason='缺少可靠主体分割，尚未自动核验外轮廓、主体位置和结构')
-        masks = [np.asarray(m.resize((256, 256), Image.Resampling.BILINEAR)) > 96 for m in (source_mask, output_mask)]
+    def geometry(source_alpha, output_alpha):
+        if any(alpha.getextrema()[0] == 255 for alpha in (source_alpha, output_alpha)):
+            return dict(status='unknown', reason='缺少可比较的透明轮廓，请对照原图检查商品边缘和位置')
+        masks = [np.asarray(alpha.resize((256, 256), Image.Resampling.BILINEAR)) > 96
+                 for alpha in (source_alpha, output_alpha)]
         a, b = masks
         if min(int(a.sum()), int(b.sum())) < 64 or max(float(a.mean()), float(b.mean())) > .98:
-            return dict(status='unknown', reason='主体分割范围不可靠，请人工核对')
+            return dict(status='unknown', reason='透明轮廓范围不足以比较，请对照原图检查')
         iou = float((a & b).sum() / max(1, (a | b).sum()))
         centers = [np.array(np.where(m)).mean(axis=1) / 256 for m in masks]
         shift = float(np.linalg.norm(centers[0] - centers[1]))
@@ -264,7 +255,7 @@ class ProductRetouchService:
         failed = iou < .72 or shift > .06 or area > .22
         return dict(status='warning' if failed else 'checked', outline_iou=round(iou, 4),
                     center_shift=round(shift, 4), area_change=round(area, 4),
-                    reason='发现明显主体轮廓或位置差异，请检查原图与结果' if failed else '主体分割轮廓及位置接近；孔位、部件和文字仍需人工检查')
+                    reason='发现明显主体轮廓或位置差异，请检查原图与结果' if failed else '透明轮廓及位置接近，请对照原图检查孔位、部件和文字')
 
     @classmethod
     def finish(cls, context, url, resolve, save):
@@ -282,19 +273,15 @@ class ProductRetouchService:
         # Report decoded pixels; never resize the result to claim a higher resolution.
         if max(generated.size) < requested_edge * .9:
             warnings.append(f'实际输出 {generated.width}×{generated.height}，未达到所选 {context["resolution"].upper()} 长边档位；未进行插值放大。')
-        output_mask = None
-        if generated.getchannel('A').getextrema()[0] < 255:
-            output_mask = generated.getchannel('A')
-        elif context.get('segment'):
-            cutout = context['segment'](resolve(url))
-            output_mask = cutout.getchannel('A')
-            cutout.close()
-        validation = cls.geometry(context['mask'], output_mask)
+        output_alpha = generated.getchannel('A')
+        if config['background'] == 'white' and output_alpha.getextrema()[1] <= 32:
+            raise ValueError('模型返回的图片没有可见内容，请检查输出或切换模型')
+        validation = cls.geometry(source.getchannel('A'), output_alpha)
         warnings.append(validation['reason'])
         if aspect_ratio_changed:
             warnings.append(aspect_ratio_reason)
             validation = {**validation, 'status': 'warning', 'reason': aspect_ratio_reason, 'aspect_ratio_changed': True}
-        validation['scope'] = '主体分割轮廓、面积与位置；不包含 OCR、部件语义或真实材质鉴定'
+        validation['scope'] = '透明轮廓、面积与位置'
         region = config.get('region')
         if region:
             if aspect_ratio_changed:
@@ -306,19 +293,10 @@ class ProductRetouchService:
                                                  round((x+w)*generated.width)-1, round((y+h)*generated.height)-1), fill=255)
             generated = Image.composite(generated, original, local_mask)
             warnings.append('局部精修区域外使用原图等比采样像素；请检查区域接缝。')
-        if config['background'] == 'white':
-            if output_mask is None:
-                raise ValueError('输出主体分割不可用，未将模型背景当作白底精修结果')
-            if not output_mask.point(lambda p: 255 if p > 32 else 0).getbbox():
-                raise ValueError('结果未识别到商品主体，请检查模型输出')
-            if region and context['mask'] is not None:
-                output_mask = Image.composite(output_mask, context['mask'].resize(generated.size), local_mask)
-            # Fractional alpha preserves hair and glass edges; do not threshold or recenter.
-            generated = Image.composite(generated.convert('RGB'), Image.new('RGB', generated.size, 'white'), output_mask)
         final_url = save(generated)
         record = dict(config=copy.deepcopy(config), source_url=context['source_url'], model=context['model'],
                       provider_id=context['provider_id'], requested_resolution=context['resolution'], actual_size=actual_size,
                       validation=validation, warnings=list(dict.fromkeys(warnings)), review_required=True,
-                      background_method='local-segmentation-composite' if config['background'] == 'white' else 'reference-preserve',
+                      background_method='model-generated-white' if config['background'] == 'white' else 'reference-preserve',
                       submitted_prompt=cls.prompt(config, expected_ratio))
         return final_url, record
