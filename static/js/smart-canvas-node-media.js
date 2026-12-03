@@ -3,6 +3,7 @@
 
     const cardSelector = '.image-node';
     const frameSelector = '.image-wrap, .thumb-item, .batch-screen-media, .collapsed-text-stack-image-card';
+    const fileSizeFrameSelector = '.image-wrap, .thumb-item';
     const mediaSelector = 'img[data-original-src], video[data-url], audio[data-url]';
     const videoMeasurement = '.image-node video[data-url]';
     const measurementSelector = [
@@ -13,6 +14,15 @@
 
     function sourceOf(element) {
         return element.dataset.originalSrc || element.dataset.url || element.getAttribute('src') || '';
+    }
+
+    async function readImageFileSize(source) {
+        if (source.startsWith('blob:') || source.startsWith('data:image/')) {
+            const response = await root.fetch(source);
+            return response.ok ? (await response.blob()).size : 0;
+        }
+        const response = await root.fetch(source, {method:'HEAD'});
+        return response.ok ? Number(response.headers.get('Content-Length')) : 0;
     }
 
     function locationOf(element, card = element.closest(cardSelector)) {
@@ -120,6 +130,7 @@
         const observed = new WeakSet();
         const fallbackTried = new WeakSet();
         const playbackMoves = new WeakSet();
+        const fileSizes = new WeakMap();
 
         function liveItem(element, lookup = host.node) {
             const location = locationOf(element);
@@ -245,6 +256,23 @@
             }
         }
 
+        async function showImageFileSize(frame) {
+            const image = frame.querySelector(':scope > img[data-original-src]:not([data-preview-kind])');
+            if (!image?.dataset.originalSrc) return;
+            if (!fileSizes.has(image)) {
+                fileSizes.set(image, readImageFileSize(image.dataset.originalSrc).catch(() => 0));
+            }
+            const bytes = await fileSizes.get(image);
+            if (!(bytes > 0) || image.parentElement !== frame || !world.contains(frame)) return;
+            const entry = liveItem(image);
+            if (entry?.slot === frame) host.fileSizeMeasured(frame, entry.item, bytes);
+        }
+
+        world.addEventListener('pointerover', event => {
+            const frame = event.target.closest(fileSizeFrameSelector);
+            if (frame && !frame.contains(event.relatedTarget)) showImageFileSize(frame);
+        });
+
         world.addEventListener('loadedmetadata', event => {
             if (event.target.matches(videoMeasurement)) measure(event.target);
         }, true);
@@ -257,6 +285,9 @@
                     element.addEventListener('error', () => imageFailed(element));
                 }
                 measure(element, lookup);
+            }
+            for (const frame of world.querySelectorAll(`:is(${fileSizeFrameSelector}):hover`)) {
+                showImageFileSize(frame);
             }
         }
 

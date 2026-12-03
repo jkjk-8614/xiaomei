@@ -6,7 +6,7 @@ const {chromium} = require('../tools/commerce-analysis/node_modules/playwright')
 
 const root = path.resolve(__dirname, '..');
 
-test('crop replaces local image references, reopens the cropped pixels, and keeps failed uploads editable', {timeout:60000}, async t => {
+test('crop and file compression update image references, retain failed edits, and support undo', {timeout:60000}, async t => {
     const browser = await chromium.launch({channel:'msedge', headless:true});
     t.after(() => browser.close());
     const page = await browser.newPage({viewport:{width:1400,height:900}});
@@ -20,7 +20,8 @@ test('crop replaces local image references, reopens the cropped pixels, and keep
     let uploads = 0;
     let failUpload = true;
     let savedPng = null;
-    let resizedPng = null;
+    const compressedPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUAQMAAACgZR+HAAAABlBMVEUAAAAAAAClZ7nPAAAADElEQVR42mNgoD0AAABkAAG4me+ZAAAAAElFTkSuQmCC', 'base64');
+    let compressionTarget = 0;
     let holdUpload;
     await page.route('**/*', route => {
         const request = route.request();
@@ -46,14 +47,17 @@ test('crop replaces local image references, reopens the cropped pixels, and keep
                 deliver(route);
                 return;
             }
-            if(multipart.toString('latin1').includes('_resize_40pct.png')){
-                resizedPng = multipart.subarray(start, end);
-                return route.fulfill({json:{files:[{url:'/output/resized.png',name:'resized.png',kind:'image'}]}});
+            const target = multipart.toString('latin1').match(/name="target_image_bytes"\r\n\r\n(\d+)\r\n/);
+            if(target){
+                compressionTarget = Number(target[1]);
+                assert.deepEqual(multipart.subarray(start, end), savedPng);
+                return route.fulfill({json:{files:[{url:'/output/compressed.png',name:'compressed.png',kind:'image',
+                    auto_compressed:{width:30,height:20,original_bytes:savedPng.length,uploaded_bytes:compressedPng.length}}]}});
             }
             savedPng = multipart.subarray(start, end);
             return route.fulfill({json:{files:[{url:'/output/cropped.png',name:'cropped.png',kind:'image'}]}});
         }
-        if(pathname === '/output/resized.png' && resizedPng) return route.fulfill({contentType:'image/png',body:resizedPng});
+        if(pathname === '/output/compressed.png') return route.fulfill({contentType:'image/png',body:compressedPng});
         if(pathname === '/output/cropped.png' && savedPng) return route.fulfill({contentType:'image/png',body:savedPng});
         if(pathname === '/output/long-source.png') return route.fulfill({contentType:'image/svg+xml',body:longSource});
         if(pathname === '/output/source.png' || pathname === '/api/media-preview') return route.fulfill({contentType:'image/svg+xml',body:source});
@@ -156,23 +160,55 @@ test('crop replaces local image references, reopens the cropped pixels, and keep
     await page.evaluate(() => {
         closeImageEditor();
         nodes.find(node => node.id === cropFixtureId).images[0].role = 'product';
-        openImageEditor(cropFixtureId,0);
-        setImageEditMode('resize',true);
     });
+    const fixtureId = await page.evaluate(() => cropFixtureId);
+    const toolbar = page.locator(`.image-node[data-id="${fixtureId}"]`);
+    await toolbar.locator('[data-smart-node-settings]').click();
+    const settings = page.locator('.smart-node-settings-panel:popover-open');
+    await settings.waitFor();
+    assert.equal(await settings.getByRole('button', {name:'调整尺寸', exact:true}).count(), 0);
+    await settings.getByRole('button', {name:'压缩体积', exact:true}).click();
     const stale = page.waitForResponse(response => response.url().endsWith('/api/ai/upload'));
     await heldUpload.fulfill({json:{files:[{url:'/output/stale.png',name:'stale.png',kind:'image'}]}});
     await (await stale).finished();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await page.evaluate(() => nodes.find(node => node.id === cropFixtureId).images[0].url), '/output/cropped.png');
-    assert.equal(await page.evaluate(() => imageEditModal.classList.contains('open') && imageEditMode === 'resize'), true);
+    assert.equal(await page.evaluate(() => imageEditModal.classList.contains('open') && imageEditMode === 'compress'), true);
 
-    await page.waitForFunction(() => document.getElementById('cropImage').naturalWidth === 30);
-    await page.locator('#imageResizeScaleInput').fill('0.4');
-    await page.locator('#imageEditApplyBtn').click();
-    await page.waitForFunction(() => nodes.find(node => node.id === cropFixtureId).images[0].url === '/output/resized.png');
-    assert.deepEqual([resizedPng.readUInt32BE(16), resizedPng.readUInt32BE(20)], [12,8]);
-    const resized = await page.evaluate(() => nodes.find(node => node.id === cropFixtureId).images[0]);
-    assert.deepEqual([resized.natural_w, resized.natural_h, resized.width, resized.height, resized.role], [12,8,12,8,'product']);
+    const targetSize = page.getByRole('spinbutton', {name:'目标体积', exact:true});
+    const unit = page.getByRole('combobox', {name:'体积单位', exact:true});
+    const compressApply = page.getByRole('button', {name:'压缩并保存', exact:true});
+    await targetSize.fill('183.5');
+    await unit.selectOption('1000000');
+    assert.equal(await targetSize.inputValue(), '0.1835');
+    await unit.selectOption('1000');
+    assert.equal(await targetSize.inputValue(), '183.5');
+    await unit.selectOption('1000000');
+    await targetSize.fill('1');
+    assert.ok(await compressApply.isDisabled());
+    assert.match(await page.locator('#imageCropStatus').innerText(), /已达到目标体积/);
+    await unit.selectOption('1000');
+    assert.ok(compressedPng.length < savedPng.length);
+    const targetBytes = Math.floor((compressedPng.length + savedPng.length) / 2);
+    const targetKilobytes = String(targetBytes / 1000);
+    await targetSize.fill(targetKilobytes);
+    failUpload = true;
+    await compressApply.click();
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('上传暂时失败'));
+    assert.match(await page.locator('#imageCropStatus').innerText(), /上传暂时失败/);
+    assert.equal(await targetSize.inputValue(), targetKilobytes);
+    assert.equal(await page.evaluate(() => nodes.find(node => node.id === cropFixtureId).images[0].url), '/output/cropped.png');
+    failUpload = false;
+    await compressApply.click();
+    await page.waitForFunction(() => nodes.find(node => node.id === cropFixtureId).images[0].url === '/output/compressed.png');
+    assert.equal(compressionTarget, targetBytes);
+    const compressed = await page.evaluate(() => nodes.find(node => node.id === cropFixtureId).images[0]);
+    assert.deepEqual([compressed.natural_w, compressed.natural_h, compressed.role], [30,20,'product']);
+    assert.match(await page.locator('#toast').innerText(), /图片体积从/);
+    assert.equal(await page.evaluate(() => {
+        performUndo();
+        return nodes.find(node => node.id === cropFixtureId).images[0].url;
+    }), '/output/cropped.png');
 
     await page.evaluate(() => {
         const node = createNode(200,200,[{url:'/output/long-source.png',kind:'image',name:'long-source.png'}],{nodeType:'smart-image',select:true});

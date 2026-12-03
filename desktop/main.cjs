@@ -15,6 +15,7 @@ const { installWindowLifecycle } = require('./window-lifecycle.cjs');
 const { installDesktopTray } = require('./tray.cjs');
 const { marketplaceCaptureScript } = require('./marketplace-assistant.cjs');
 const {
+  JD_MODULE_TARGETS,
   MODULE_TARGETS: COMMERCE_MODULE_TARGETS,
   createCommerceNetworkCapture,
   createCommerceVisibleAgent,
@@ -24,6 +25,7 @@ const {
   collectCommerceProductCaptureScript,
   collectCommerceDetailRevealScript,
   collectCommerceVideoRevealScript,
+  collectJdFeedbackScript,
   enrichCommerceProductCategory,
   filterCommerceMainImages,
 } = require('../tools/commerce-analysis/commerce-product-state.cjs');
@@ -650,17 +652,23 @@ function stopActiveCommerceCollection(entry = activeProductEntry()) {
 }
 
 const visibleRecordKey = (item, field) => String(item?.[field] || item?.text || item?.content || item?.question || '').replace(/\s+/g, ' ').trim();
-function mergeVisibleRecords(left, right, field, limit = 200) {
+function mergeVisibleRecords(left, right, field, limit = 200, minLength = 4, preferExisting = false) {
   const output = [];
   for (const item of [...(Array.isArray(left) ? left : []), ...(Array.isArray(right) ? right : [])]) {
     const key = visibleRecordKey(item, field);
-    if (!key || key.length < 4) continue;
+    if (!key || key.length < minLength) continue;
     const existingIndex = output.findIndex((entry) => {
       const current = visibleRecordKey(entry, field);
+      if (field === 'content') {
+        if (entry.id && item.id && entry.id !== item.id) return false;
+        if (entry.author && item.author && entry.author !== item.author) return false;
+        return current === key || (entry.author && entry.author === item.author
+          && (current.startsWith(key) || key.startsWith(current)) && Math.min(current.length, key.length) >= 8);
+      }
       return current === key || current.includes(key) || key.includes(current);
     });
     if (existingIndex >= 0) {
-      if (JSON.stringify(item).length > JSON.stringify(output[existingIndex]).length) output[existingIndex] = { ...output[existingIndex], ...item };
+      if (!preferExisting && JSON.stringify(item).length > JSON.stringify(output[existingIndex]).length) output[existingIndex] = { ...output[existingIndex], ...item };
       continue;
     }
     output.push(item);
@@ -674,7 +682,9 @@ function mergeVisibleRecords(left, right, field, limit = 200) {
 // 页面已预载入但没有可回读响应时，只从点击后打开的问答区域可见卡精确提取，
 // 不把整页 innerText 当作评价或问大家记录。
 async function collectCommerceNetworkModule(entry, webContents, module, collection, capture, agent, options = {}) {
-  const target = COMMERCE_MODULE_TARGETS[module];
+  const jd = options.jd === true;
+  const targets = jd ? JD_MODULE_TARGETS : COMMERCE_MODULE_TARGETS;
+  const target = targets[module];
   if (!target) throw new Error(`未知商品采集模块：${module}`);
   const maxPasses = Math.max(4, Math.min(200, Number(options.maxPasses) || 40));
   const delay = Math.max(220, Math.min(1200, Number(options.delay) || 360));
@@ -688,28 +698,34 @@ async function collectCommerceNetworkModule(entry, webContents, module, collecti
   let lastVisibleSampleCount = 0;
   let noDataPasses = 0;
   let screenshotCount = 0;
+  let expandedFoldedReviews = false;
   const beforeResponses = capture.records[module].length;
   let lastResponseCount = beforeResponses;
   const sampleLimit = module === 'reviews' ? COMMERCE_REVIEW_SAMPLE_LIMIT : 2000;
   let visibleTotalCount = pageTotalCount;
   let visibleSamples = [];
+  let visibleEmpty = false;
+  const readScroll = () => agent.scrollSelector(target.content, 600, jd ? { preferDom: true } : undefined);
   const dismissCommercePanels = async () => {
     // 淘宝新版问大家抽屉的关闭按钮会随模板变化，固定 closeWrap
     // 选择器可能找不到；Esc 是同一可见页面操作链里的安全兜底。
-    for (const close of [COMMERCE_MODULE_TARGETS.reviews.close, COMMERCE_MODULE_TARGETS.questions.close]) {
-      await agent.clickSelector(close).catch(() => {});
+    for (const close of [targets.reviews.close, targets.questions.close]) {
+      await agent.clickSelector(close, jd ? { preferDom: true } : undefined).catch(() => {});
     }
     for (let pass = 0; pass < 2; pass += 1) {
       await Promise.resolve(agent.pressKey?.('Escape', 'Escape', 27)).catch(() => {});
       await wait(100);
     }
   };
-  const inspectVisibleQuestions = async () => {
-    if (module !== 'questions') return null;
-    const script = ELECTRON_COMMERCE_QUESTION_VISIBLE_ACTION_SCRIPT;
+  const inspectVisibleFeedback = async () => {
+    if (!jd && module !== 'questions') return null;
+    const script = jd ? collectJdFeedbackScript(module) : ELECTRON_COMMERCE_QUESTION_VISIBLE_ACTION_SCRIPT;
     const result = await webContents.executeJavaScript(script, true).catch(() => null);
     if (result?.totalCount) visibleTotalCount = String(result.totalCount).trim();
-    if (Array.isArray(result?.samples)) visibleSamples = mergeVisibleRecords(visibleSamples, result.samples, 'question', 2000);
+    if (result?.empty) visibleEmpty = true;
+    if (Array.isArray(result?.samples)) {
+      visibleSamples = mergeVisibleRecords(visibleSamples, result.samples, module === 'questions' ? 'question' : 'content', sampleLimit, jd ? 1 : 4);
+    }
     return result;
   };
   if (isCancelled()) return { samples: [], stats: {}, networkCount: 0, screenshotCount: 0, opened: false, stopped: true };
@@ -723,22 +739,31 @@ async function collectCommerceNetworkModule(entry, webContents, module, collecti
   if (isCancelled()) return { samples: [], stats: {}, networkCount: capture.records[module].length - beforeResponses, screenshotCount, opened: false, stopped: true };
   // 采集流程会先逐步滚动到“查看全部评价/问大家”入口，再点击；
   // 淘宝新版页面常在滚动后才挂载这个懒加载控件，不能只查一次 DOM。
-  const focus = await agent.clickSelector(target.entry, { scrollUntil: true, maxScrollPasses: 24 });
+  if (jd) {
+    await agent.scrollUntilSelector(target.region, 8).catch(() => null);
+    await wait(500);
+    if (!isCancelled()) await inspectVisibleFeedback();
+  }
+  const focus = isCancelled() || (jd && visibleEmpty && !visibleSamples.length)
+    ? { ok: false }
+    : await agent.clickSelector(target.entry, jd ? { scrollUntil: !visibleSamples.length, maxScrollPasses: 3 } : { scrollUntil: true, maxScrollPasses: 24 });
   collection.actions.push({ action: 'click_tab', module, target: label, clicked: focus.text || '', ok: Boolean(focus.ok), input: 'cdp-mouse' });
-  if (!focus.ok) {
+  if (!focus.ok && !jd) {
     sendCollectionProgress(entry, { status: 'running', module, action: 'click_tab', message: `当前页面未找到${label}入口，未生成伪造样本。`, sampleCount: 0 });
     return { samples: [], stats: {}, networkCount: capture.records[module].length - beforeResponses, screenshotCount, opened: false };
   }
-  await wait(900);
-  await inspectVisibleQuestions();
-  for (let pass = 1; pass <= maxPasses; pass += 1) {
+  if (focus.ok && !isCancelled()) {
+    await wait(900);
+    await inspectVisibleFeedback();
+  }
+  for (let pass = 1; focus.ok && pass <= maxPasses; pass += 1) {
     if (isCancelled()) return { samples: [], stats: {}, networkCount: capture.records[module].length - beforeResponses, screenshotCount, opened: true, stopped: true };
-    const result = await agent.scrollSelector(target.content, 600).catch(() => ({ ok: false, changed: false, atEnd: true }));
+    const result = await readScroll().catch(() => ({ ok: false, changed: false, atEnd: true }));
     if (result?.targetMissing) {
       // 新版问答区域有时没有可滚动容器选择器，但其中的第一批问答
       // 已经可见；先保留这批真实卡片，不要因选择器变化把它丢掉。
-      await inspectVisibleQuestions();
-      if (visibleSamples.length) {
+      await inspectVisibleFeedback();
+      if (!jd && visibleSamples.length) {
         collection.actions.push({ action: 'scroll', module, pass, amount: 600, changed: false, atEnd: true, status: 'visible_only', visibleSampleCount: visibleSamples.length });
         break;
       }
@@ -746,13 +771,13 @@ async function collectCommerceNetworkModule(entry, webContents, module, collecti
       // 新响应/样本的情况下连续运行几十轮，让用户误以为智能体卡死。
       if (pass === 1) {
         await wait(900);
-        const retry = await agent.scrollSelector(target.content, 600).catch(() => ({ ok: false, changed: false, atEnd: true, targetMissing: true }));
+        const retry = await readScroll().catch(() => ({ ok: false, changed: false, atEnd: true, targetMissing: true }));
         if (!retry?.targetMissing) {
           // 首轮只是抽屉动画尚未结束，继续使用重试后的结果。
           Object.assign(result, retry);
         } else {
-          await inspectVisibleQuestions();
-          if (visibleSamples.length) {
+          await inspectVisibleFeedback();
+          if (visibleSamples.length || (jd && visibleEmpty)) {
             collection.actions.push({ action: 'scroll', module, pass, amount: 600, changed: false, atEnd: true, status: 'visible_only', visibleSampleCount: visibleSamples.length });
             break;
           }
@@ -769,25 +794,42 @@ async function collectCommerceNetworkModule(entry, webContents, module, collecti
     const currentParsed = capture.parseModule(module, beforeResponses, webContents.getURL());
     const currentSamples = Array.isArray(currentParsed?.[module]) ? currentParsed[module] : [];
     const currentStats = module === 'reviews' ? (currentParsed?.reviewStats || {}) : (currentParsed?.questionStats || {});
-    await inspectVisibleQuestions();
+    await inspectVisibleFeedback();
     const visibleSampleCount = visibleSamples.length;
-    const progressSampleCount = currentSamples.length || visibleSampleCount;
+    const progressSampleCount = jd ? Math.max(currentSamples.length, visibleSampleCount) : currentSamples.length || visibleSampleCount;
     const hasNext = currentStats.hasNext === true || currentStats.hasMore === true || currentStats.hasNextPage === true;
     const sampleProgress = currentSamples.length > lastSampleCount || visibleSampleCount > lastVisibleSampleCount;
     const responseProgress = currentResponses > lastResponseCount;
     if (!responseProgress && !sampleProgress) noDataPasses += 1; else noDataPasses = 0;
     lastResponseCount = currentResponses;
-    const changed = Boolean(result.changed) || currentResponses > beforeResponses || sampleProgress;
+    const changed = Boolean(result.changed) || (jd ? responseProgress : currentResponses > beforeResponses) || sampleProgress;
     if (!changed) unchanged += 1; else unchanged = 0;
     if (result.atEnd && !changed) endStalls += 1; else if (changed) endStalls = 0;
     lastSampleCount = currentSamples.length;
     lastVisibleSampleCount = visibleSampleCount;
-    collection.actions.push({ action: 'scroll', module, pass, amount: 600, changed, atEnd: Boolean(result.atEnd), input: 'cdp-mouse-wheel', networkResponses: currentResponses - beforeResponses, visibleSampleCount });
+    collection.actions.push({ action: 'scroll', module, pass, amount: 600, changed, atEnd: Boolean(result.atEnd), input: result.input === 'dom' ? 'dom-scroll' : 'cdp-mouse-wheel', networkResponses: currentResponses - beforeResponses, visibleSampleCount });
     const liveTotalCount = pageTotalCount || String(currentStats.totalCount || '').trim() || visibleTotalCount;
     const liveCountText = liveTotalCount ? `已采集 ${progressSampleCount} 条，页面总量 ${liveTotalCount}` : `已采集 ${progressSampleCount} 条`;
     sendCollectionProgress(entry, { status: 'running', module, action: 'scroll', pass, maxPasses, message: `正在滚动采集${label}：${liveCountText}…`, sampleCount: progressSampleCount, totalCount: liveTotalCount, networkResponses: currentResponses - beforeResponses });
     await wait(delay);
     if (progressSampleCount >= sampleLimit) break;
+    if (jd) {
+      const pending = capture.hasPending?.(module);
+      // 京东的当前评价分页结束后，面板仍会追加可见评价和折叠入口。
+      if (!changed && noDataPasses >= (pending ? 24 : hasNext ? 8 : 4)) {
+        if (result.atEnd && target.folded && !expandedFoldedReviews) {
+          expandedFoldedReviews = true;
+          const expanded = await agent.clickSelector(target.folded, { preferDom: true, textIncludes: '参考价值不大的评价' }).catch(() => null);
+          if (expanded?.ok) {
+            collection.actions.push({ module, action: 'expand', target: '折叠评价', ok: true, input: 'dom' });
+            noDataPasses = 0;
+            continue;
+          }
+        }
+        break;
+      }
+      continue;
+    }
     if (progressSampleCount === 0 && noDataPasses >= 8 && !hasNext) {
       collection.actions.push({ action: 'extract', module, target: label, sampleCount: 0, totalCount: liveTotalCount, status: 'no_data_progress' });
       sendCollectionProgress(entry, { status: 'running', module, action: 'error', message: `${label}暂未返回真实样本，已结束本轮采集；可关闭抽屉后重试。`, sampleCount: 0, totalCount: liveTotalCount });
@@ -798,33 +840,45 @@ async function collectCommerceNetworkModule(entry, webContents, module, collecti
   }
   if (isCancelled()) return { samples: [], stats: {}, networkCount: capture.records[module].length - beforeResponses, screenshotCount, opened: true, stopped: true };
   await capture.settle(700);
-  await inspectVisibleQuestions();
+  if (isCancelled()) return { samples: [], stats: {}, networkCount: 0, screenshotCount, opened: Boolean(focus.ok), stopped: true };
+  await inspectVisibleFeedback();
   await agent.screenshot().then(() => { screenshotCount += 1; }).catch(() => {});
   const parsed = capture.parseModule(module, beforeResponses, webContents.getURL());
-  const networkSamples = Array.isArray(parsed[module]) ? parsed[module] : [];
-  const visibleFallback = module === 'questions' && !networkSamples.length && visibleSamples.length > 0;
-  const samples = visibleFallback ? visibleSamples : networkSamples;
+  const networkSamples = Array.isArray(parsed[module]) ? parsed[module].slice(0, sampleLimit) : [];
+  const visibleFallback = (jd || module === 'questions') && !networkSamples.length && visibleSamples.length > 0;
+  const samples = jd && networkSamples.length
+    ? mergeVisibleRecords(networkSamples, visibleSamples, module === 'questions' ? 'question' : 'content', sampleLimit, 1, true)
+    : visibleFallback ? visibleSamples : networkSamples;
+  const visibleSupplement = jd && !visibleFallback && samples.length > networkSamples.length;
   const responseStats = module === 'reviews' ? (parsed.reviewStats || {}) : (parsed.questionStats || {});
   const responseTotalCount = String(responseStats.totalCount || '').trim();
-  const totalCount = pageTotalCount || responseTotalCount || visibleTotalCount;
-  const sampleSource = visibleFallback ? 'commerce-visible-question' : 'mtop-rateList/questionList';
-  const resolvedPageTotalCount = pageTotalCount || (visibleFallback ? visibleTotalCount : '');
+  const empty = jd && !samples.length && (visibleEmpty || responseTotalCount === '0');
+  const responseSource = jd ? 'jd-feedback-response' : 'mtop-rateList/questionList';
+  const sampleSource = visibleFallback ? (jd ? `commerce-visible-jd-${module}` : 'commerce-visible-question')
+    : visibleSupplement ? 'jd-feedback-response-and-visible' : responseSource;
+  const resolvedPageTotalCount = pageTotalCount || (jd || visibleFallback ? visibleTotalCount : '');
+  const totalCount = resolvedPageTotalCount || responseTotalCount || visibleTotalCount;
   const stats = {
     ...responseStats,
     totalCount,
-    ...(visibleFallback ? { sampleCount: samples.length } : {}),
+    ...(visibleFallback || visibleSupplement ? { sampleCount: samples.length } : {}),
     ...(resolvedPageTotalCount
       ? { pageTotalCount: resolvedPageTotalCount, totalCountSource: 'product-page-count' }
-      : totalCount ? { totalCountSource: 'mtop-rateList/questionList' } : {}),
+      : totalCount ? { totalCountSource: responseSource } : {}),
     ...(resolvedPageTotalCount && responseTotalCount && resolvedPageTotalCount !== responseTotalCount ? { responseTotalCount } : {}),
   };
   const finalTotalText = stats.totalCount ? `，页面总量 ${stats.totalCount}` : '';
-  collection.actions.push({ action: 'extract', module, target: label, sampleCount: samples.length, totalCount: stats.totalCount || '', responseTotalCount, networkResponses: capture.records[module].length - beforeResponses, visibleSampleCount: visibleSamples.length, source: sampleSource });
-  const extractMessage = visibleFallback ? `${label}页面可见内容采集完成，得到 ${samples.length} 条真实样本${finalTotalText}。` : `${label}真实接口采集完成，得到 ${samples.length} 条样本${finalTotalText}。`;
+  collection.actions.push({ action: 'extract', module, target: label, sampleCount: samples.length, realResponseSampleCount: jd ? networkSamples.length : samples.length, totalCount: stats.totalCount || '', responseTotalCount, networkResponses: capture.records[module].length - beforeResponses, visibleSampleCount: visibleSamples.length, source: sampleSource });
+  const extractMessage = jd && !samples.length
+    ? (empty ? (module === 'questions' ? '当前商品暂无问答。' : '当前商品暂无评价。') : `暂未读到京东${label}，可刷新商品页后重试。`)
+    : jd ? `${label}已采集 ${samples.length} 条${finalTotalText}。`
+      : (visibleFallback ? `${label}页面可见内容采集完成，得到 ${samples.length} 条真实样本${finalTotalText}。` : `${label}真实接口采集完成，得到 ${samples.length} 条样本${finalTotalText}。`);
   sendCollectionProgress(entry, { status: 'running', module, action: 'extract', message: extractMessage, sampleCount: samples.length, totalCount: stats.totalCount || '', responseTotalCount, networkResponses: capture.records[module].length - beforeResponses, sampleSource });
-  await agent.clickSelector(target.close).catch(() => {});
-  await Promise.resolve(agent.pressKey?.('Escape', 'Escape', 27)).catch(() => {});
-  return { samples, stats, networkCount: capture.records[module].length - beforeResponses, screenshotCount, opened: true, stopped: false, visibleFallback, sampleSource };
+  if (!isCancelled() && (!jd || focus.ok)) {
+    await agent.clickSelector(target.close, jd ? { preferDom: true } : undefined).catch(() => {});
+    await Promise.resolve(agent.pressKey?.('Escape', 'Escape', 27)).catch(() => {});
+  }
+  return { samples, stats, networkCount: capture.records[module].length - beforeResponses, networkSampleCount: networkSamples.length, screenshotCount, opened: Boolean(focus.ok), stopped: false, visibleFallback, sampleSource, empty, message: extractMessage };
 }
 
 // 搜索结果页采用轻量页面策略：只读取当前可见商品卡片和搜索条件，
@@ -2697,7 +2751,7 @@ function isVerificationUrl(value, title = '') {
     const parsed = new URL(String(value || ''));
     const host = parsed.hostname.toLowerCase();
     const path = parsed.pathname.toLowerCase();
-    return VERIFICATION_HOST_RE.test(host)
+    return VERIFICATION_HOST_RE.test(host) || host === 'pc-frequent-pro.pf.jd.com'
       || /\/(?:captcha|verify|security|punish)(?:\/|$)/i.test(path)
       || /验证码|安全验证|滑块验证|风险验证|验证拦截/.test(String(title || ''));
   } catch {
@@ -6403,6 +6457,7 @@ async function captureProduct(options = {}) {
   }
   if (!hostAllowed(current)) return { ok: false, message: '当前页面不是允许的商品页' };
   if (isLoginUrl(current)) return { ok: false, status: 'login_required', message: `当前仍在${safeSite(current)}官方登录页，请完成登录后再采集商品` };
+  const jd = isJdUrl(current);
   if (isVerificationUrl(current, webContents.getTitle())) return { ok: false, status: 'verification_required', message: `当前是${safeSite(current)}官方验证页面，请手动完成验证后再采集商品` };
   if (activeCommerceCollections.has(webContents.id)) return { ok: false, status: 'running', message: '桌面智能体正在操作，请等待当前采集完成' };
   const collectionToken = { cancelled: false, stopMessage: '' };
@@ -6619,7 +6674,7 @@ async function captureProduct(options = {}) {
       message: '商品基础信息已读取，正在整理主图、详情、SKU 和视频…',
     });
   }
-  const visibleMaxPasses = Number(process.env.XIAOMEI_COMMERCE_VISIBLE_SCROLL_PASSES || 40);
+  const visibleMaxPasses = Number(process.env.XIAOMEI_COMMERCE_VISIBLE_SCROLL_PASSES || (jd ? 200 : 40));
   const visibleDelay = Number(process.env.XIAOMEI_COMMERCE_VISIBLE_SCROLL_DELAY || 360);
   for (const module of modulesToCollect) {
     if (collectionToken.cancelled) break;
@@ -6627,36 +6682,39 @@ async function captureProduct(options = {}) {
       const pageTotalCount = module === 'reviews'
         ? String(commerceState.product?.reviewCount || payload.product?.reviewCount || payload.reviewStats?.totalCount || '').trim()
         : String(commerceState.product?.questionCount || payload.product?.questionCount || payload.questionStats?.totalCount || '').trim();
-      const captured = await collectCommerceNetworkModule(entry, webContents, module, collection, networkCapture, visibleAgent, { maxPasses: visibleMaxPasses, delay: visibleDelay, pageTotalCount, isCancelled: () => collectionToken.cancelled });
+      const captured = await collectCommerceNetworkModule(entry, webContents, module, collection, networkCapture, visibleAgent, {
+        jd, maxPasses: visibleMaxPasses, delay: visibleDelay, pageTotalCount,
+        isCancelled: () => collectionToken.cancelled || (jd && entry && !productNavigationIsCurrent(entry, captureRevision)),
+      });
       payload[module] = Array.isArray(captured.samples) ? captured.samples : [];
       const stats = captured.stats || {};
       if (module === 'reviews') payload.reviewStats = { ...(payload.reviewStats || {}), ...stats };
       if (module === 'questions') payload.questionStats = { ...(payload.questionStats || {}), ...stats };
-      const sampleSource = captured.sampleSource || 'mtop-rateList/questionList';
+      const sampleSource = captured.sampleSource || (jd ? 'jd-feedback-response' : 'mtop-rateList/questionList');
       const visibleFallback = Boolean(captured.visibleFallback);
       collection.modules[module] = {
-        status: payload[module].length ? 'ready' : captured.networkCount ? 'partial' : 'missing',
+        status: payload[module].length || captured.empty ? 'ready' : captured.networkCount ? 'partial' : 'missing',
         sampleCount: payload[module].length,
-        realResponseSampleCount: payload[module].length,
+        realResponseSampleCount: jd ? captured.networkSampleCount || 0 : payload[module].length,
         responseCount: captured.networkCount || 0,
         totalCount: stats.totalCount || '',
         pageTotalCount: stats.pageTotalCount || pageTotalCount || '',
         responseTotalCount: stats.responseTotalCount || '',
-        totalCountSource: stats.totalCountSource || (stats.totalCount ? (visibleFallback ? 'product-page-count' : 'mtop-rateList/questionList') : '未返回'),
+        totalCountSource: stats.totalCountSource || (stats.totalCount ? (visibleFallback ? 'product-page-count' : sampleSource) : '未返回'),
         networkResponses: captured.networkCount || 0,
         screenshotCount: captured.screenshotCount || 0,
         source: sampleSource,
         sourceStepIds: [],
-        reason: payload[module].length
+        reason: jd ? captured.message || '采集已停止。' : payload[module].length
           ? (visibleFallback ? '已从点击后的问大家区域提取可见问答卡真实样本' : '已从对应 mtop 真实响应归一化样本')
           : captured.networkCount
             ? '捕获到对应 mtop 响应但未解析出可展示样本'
             : `未捕获${module === 'questions' ? '问大家 questionList' : '评价 rateList'}真实响应；未使用演示数据`,
       };
-      if (!payload[module].length && !captured.networkCount) collection.errors = [...(collection.errors || []), { module, message: `未捕获${module === 'questions' ? '问大家 questionList' : '评价 rateList'}接口响应` }].slice(0, 8);
+      if (!payload[module].length && !captured.networkCount && !captured.empty && !captured.stopped) collection.errors = [...(collection.errors || []), { module, message: jd ? captured.message : `未捕获${module === 'questions' ? '问大家 questionList' : '评价 rateList'}接口响应` }].slice(0, 8);
       if (captured.stopped) { collection.stopped = true; break; }
     } catch (error) {
-      collection.modules[module] = { status: 'failed', sampleCount: 0, realResponseSampleCount: 0, responseCount: 0, reason: redact(error?.message || error), source: 'mtop-rateList/questionList', sourceStepIds: [] };
+      collection.modules[module] = { status: 'failed', sampleCount: 0, realResponseSampleCount: 0, responseCount: 0, reason: redact(error?.message || error), source: jd ? 'jd-feedback-response' : 'mtop-rateList/questionList', sourceStepIds: [] };
       collection.errors = [...(collection.errors || []), { module, message: redact(error?.message || error) }].slice(0, 8);
       sendCollectionProgress(entry, { status: 'running', module, action: 'error', message: `${module === 'questions' ? '问大家' : '用户评价'}采集遇到页面限制，已保留已读取内容。`, sampleCount: payload[module]?.length || 0 });
     }
@@ -6995,15 +7053,16 @@ async function captureProduct(options = {}) {
       ? [requestedModule]
       : [];
   collection.missingModules = [
-    ...modulesToCollect.filter((module) => ['reviews', 'questions'].includes(module) ? !payload[module]?.length : !baseModuleReady[module]),
+    ...modulesToCollect.filter((module) => ['reviews', 'questions'].includes(module) ? collection.modules[module]?.status !== 'ready' : !baseModuleReady[module]),
     ...baseModulesToCheck.filter((module) => !baseModuleReady[module]),
   ].filter((module, index, values) => values.indexOf(module) === index);
   collection.deferredModules = baseOnly ? ['reviews', 'questions'] : [];
   collection.strategy = baseOnly
-    ? '先读取商品页初始化状态、主图、详情、SKU、视频和评价/问大家数量；评价/问大家正文仅在点击对应资源卡后，通过可见操作触发 mtop rateList/questionList。'
+    ? (jd ? '先读取商品页基础信息及评价和问答数量，点击对应资源卡后采集正文。' : '先读取商品页初始化状态、主图、详情、SKU、视频和评价/问大家数量；评价/问大家正文仅在点击对应资源卡后，通过可见操作触发 mtop rateList/questionList。')
     : baseModules.includes(requestedModule)
       ? `只读取用户点击的${({ images: '主图', detail: '详情页图文', sku: 'SKU', videos: '视频' })[requestedModule]}模块；详情模块只读取当前已挂载图片 URL，不滚动、不改变商品页位置。`
-    : '可见页面截图识别入口，CDP 鼠标点击/滚轮触发；评价优先取 mtop rateList，问大家无可回读响应时从点击后的问答区域可见卡精确提取';
+    : jd ? '打开京东评价或问答面板，优先读取页面请求返回的样本，也可从可见卡片读取。'
+      : '可见页面截图识别入口，CDP 鼠标点击/滚轮触发；评价优先取 mtop rateList，问大家无可回读响应时从点击后的问答区域可见卡精确提取';
   collection.finishedAt = new Date().toISOString();
   const sourceSteps = collection.actions.map((action, index) => ({
     id: action.id || `step-${String(index + 1).padStart(2, '0')}`,
@@ -7011,19 +7070,19 @@ async function captureProduct(options = {}) {
     action: action.action || 'inspect',
     target: action.target || '商品页可见状态',
     status: action.status || (action.ok === false ? 'failed' : 'completed'),
-    source: action.source || (action.module === 'reviews' || action.module === 'questions' ? 'mtop-rateList/questionList' : 'electron-commerce-network'),
+    source: action.source || (action.module === 'reviews' || action.module === 'questions' ? (jd ? 'jd-visible-feedback-actions' : 'mtop-rateList/questionList') : 'electron-commerce-network'),
     responseCount: Number(action.networkResponses || action.responseCount || 0) || 0,
-    realResponseSampleCount: Number(action.realResponseSampleCount || action.sampleCount || 0) || 0,
+    realResponseSampleCount: Number(action.realResponseSampleCount ?? action.sampleCount ?? 0) || 0,
   }));
   const productStateStep = sourceSteps.find((step) => step.module === 'product')?.id || 'step-product-state';
   if (!sourceSteps.some((step) => step.id === productStateStep)) sourceSteps.unshift({ id: productStateStep, module: 'product', action: 'inspect', target: '商品页初始化状态', status: 'completed', source: 'product-page-state', responseCount: 0, realResponseSampleCount: 0 });
   for (const module of ['reviews', 'questions']) {
     const moduleState = collection.modules[module] || {};
     let ids = sourceSteps.filter((step) => step.module === module).map((step) => step.id);
-    const endpoint = module === 'reviews' ? 'mtop-rateList' : 'mtop-questionList';
+    const endpoint = jd ? 'jd-feedback-response' : module === 'reviews' ? 'mtop-rateList' : 'mtop-questionList';
     if (moduleState.responseCount && !sourceSteps.some((step) => step.module === module && String(step.source || '').includes(endpoint))) {
       const id = `step-${module}-response`;
-      sourceSteps.push({ id, module, action: 'read_mtop_response', target: module === 'reviews' ? '评价 rateList 响应' : '问大家 questionList 响应', status: 'completed', source: endpoint, responseCount: moduleState.responseCount, realResponseSampleCount: moduleState.realResponseSampleCount || 0 });
+      sourceSteps.push({ id, module, action: jd ? 'read_response' : 'read_mtop_response', target: jd ? (module === 'reviews' ? '京东评价响应' : '京东问答响应') : (module === 'reviews' ? '评价 rateList 响应' : '问大家 questionList 响应'), status: 'completed', source: endpoint, responseCount: moduleState.responseCount, realResponseSampleCount: moduleState.realResponseSampleCount || 0 });
       ids.push(id);
     }
     if (!ids.length && moduleState.status === 'deferred') ids = [productStateStep];

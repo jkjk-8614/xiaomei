@@ -206,7 +206,7 @@
     }
     function syncCustomUi(){
         document.querySelectorAll('[data-image-edit-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.imageEditMode === imageEditMode));
-        ['imageCropTools','imageMaskTools','imageBrushTools','imageResizeTools','imageGridTools'].forEach(id => byId(id)?.classList.remove('active'));
+        ['imageCropTools','imageMaskTools','imageBrushTools','imageCompressTools','imageGridTools'].forEach(id => byId(id)?.classList.remove('active'));
         byId('imageLocalMoveTools')?.classList.toggle('active', imageEditMode === 'local-move');
         byId('imageLocalRepairTools')?.classList.toggle('active', imageEditMode === 'local-repair');
         byId('imageSmartEditTools')?.classList.toggle('active', imageEditMode === 'smart-edit');

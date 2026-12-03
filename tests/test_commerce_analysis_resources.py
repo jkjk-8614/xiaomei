@@ -9,6 +9,32 @@ from starlette.requests import Request
 
 
 class CommerceAnalysisResourceTests(unittest.TestCase):
+    def test_jd_feedback_retry_keeps_larger_previous_sample_and_other_feedback(self):
+        url = "https://item.jd.com/100000000001.html"
+        product = {"id": "100000000001", "title": "测试京东商品"}
+        previous = {
+            "originalUrl": url, "product": product,
+            "reviews": [{"content": "评价第一条"}, {"content": "评价第二条"}],
+            "questions": [{"question": "支持洗碗机吗？", "answer": "可以"}],
+            "collection": {"modules": {
+                "reviews": {"status": "ready", "source": "jd-feedback-response"},
+                "questions": {"status": "ready", "source": "jd-feedback-response"},
+            }},
+        }
+        fresh = {
+            "originalUrl": url, "product": product,
+            "reviews": [{"content": "评价第一条"}], "reviewStats": {"totalCount": "100+"},
+            "collection": {"modules": {
+                "reviews": {"status": "ready", "source": "jd-feedback-response"},
+                "questions": {"status": "missing"},
+            }},
+        }
+        result = main._commerce_analysis_merge_module_retry(previous, fresh, "reviews", url, "electron")
+        self.assertEqual(len(result["reviews"]), 2)
+        self.assertEqual(result["moduleStatus"]["reviews"]["status"], "ready")
+        self.assertEqual(result["questions"][0]["answer"], "可以")
+        self.assertEqual(result["moduleStatus"]["questions"]["status"], "ready")
+
     def test_detail_long_image_cache_reuses_generated_file_across_jobs_and_signatures(self):
         result = {
             "detail": {"images": ["https://example.com/detail-1.png"]},
@@ -122,7 +148,9 @@ class CommerceAnalysisResourceTests(unittest.TestCase):
             response = await main.chat_stream(payload, request, "test-user")
             return [chunk async for chunk in response.body_iterator]
 
-        with patch.object(main, "COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT", 0.01), \
+        with tempfile.TemporaryDirectory(prefix="xiaomei-commerce-chat-") as conversations, \
+                patch.object(main, "CONVERSATION_DIR", conversations), \
+                patch.object(main, "COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT", 0.01), \
                 patch.object(main, "_prepare_link_context", new=AsyncMock(return_value={
                     "context_text": "商品资料",
                     "images": [],
@@ -131,8 +159,6 @@ class CommerceAnalysisResourceTests(unittest.TestCase):
                     "resource_ids": [],
                     "page_context": {},
                 })), \
-                patch.object(main, "new_conversation", return_value={"id": "conversation-test", "messages": []}), \
-                patch.object(main, "save_conversation"), \
                 patch.object(main, "get_api_provider", return_value={}), \
                 patch.object(main, "resolve_chat_provider", return_value=("https://test.invalid", {}, "test-model")), \
                 patch.object(main, "chat_system_prompt", return_value="system"), \

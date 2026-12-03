@@ -150,6 +150,7 @@ const generationReferences = XiaomeiSmartGenerationReferences.create({
     isRender:isSmartAiRenderNode,
     renderInputs:smartAiRenderInputReferences,
     usesWorkflow:smartImageUsesWorkflowInput,
+    applyUpstreamOrder:applySmartPaintUpstreamOrder,
     self:selfReferenceImagesForNode,
     manual:manualReferenceImagesFor,
     inputImages:inputImagesFor,
@@ -513,8 +514,9 @@ const smartImageEditor = XiaomeiSmartImageEditor.create({
     upload:uploadCroppedBlob,
     label:tr,
     error:toast,
+    sizeLabel:smartUploadSizeLabel,
     filename:smartEditOutputName,
-    commit:commitSmartCropOrResize
+    commit:commitSmartImageEdit
 });
 const smartOutpaint = XiaomeiSmartOutpaint.create({
     state:() => cropState,
@@ -9961,7 +9963,7 @@ function imageResolutionBadgeLabel(img){
 function imageResolutionBadgeHtml(img){
     const label = imageResolutionBadgeLabel(img);
     const redrawn = img?.outpaintOriginalRedrawn === true || img?.outpaint_original_redrawn === true;
-    return `${label ? `<span class="image-resolution-badge">${escapeHtml(label)}</span>` : ''}${redrawn ? '<span class="outpaint-redraw-badge" title="扩图模型重新绘制了原图区域；请与原图核对细节">原图已重绘</span>' : ''}`;
+    return `${label ? `<span class="image-resolution-badge"><span class="image-resolution-content"><span class="image-resolution-dim">${escapeHtml(label)}</span></span></span>` : ''}${redrawn ? '<span class="outpaint-redraw-badge" title="扩图模型重新绘制了原图区域；请与原图核对细节">原图已重绘</span>' : ''}`;
 }
 function imageNameLabel(img, fallback='image'){
     const raw = String(img?.name || fileNameFromUrl(img?.url || '') || fallback || 'image').trim();
@@ -10016,11 +10018,13 @@ function applyThumbDisplaySizeToElement(itemEl, img, maxSize=0){
     itemEl.style.setProperty('--thumb-w', `${size.width}px`);
     itemEl.style.setProperty('--thumb-h', `${size.height}px`);
 }
-function updateImageResolutionBadgeElement(itemEl, img){
+function updateImageResolutionBadgeElement(itemEl, img, bytes){
     if(!itemEl) return;
     const label = imageResolutionBadgeLabel(img);
-    let badge = itemEl.querySelector('.image-resolution-badge');
-    if(!label){
+    let badge = itemEl.querySelector(':scope > .image-resolution-badge');
+    const mb = Number(bytes ?? badge?.dataset.imageBytes) / (1024 * 1024);
+    const size = Number.isFinite(mb) && mb > 0 ? `${mb < 0.01 ? '<0.01' : mb.toFixed(2)} MB` : '';
+    if(!label && !size){
         badge?.remove();
         return;
     }
@@ -10029,7 +10033,12 @@ function updateImageResolutionBadgeElement(itemEl, img){
         badge.className = 'image-resolution-badge';
         itemEl.appendChild(badge);
     }
-    badge.textContent = label;
+    const parts = [];
+    if(label) parts.push(`<span class="image-resolution-dim">${escapeHtml(label)}</span>`);
+    if(size) parts.push(`<span class="image-resolution-size">${escapeHtml(size)}</span>`);
+    const content = `<span class="image-resolution-content">${parts.join(' ')}</span>`;
+    if(badge.innerHTML !== content) badge.innerHTML = content;
+    if(size && bytes !== undefined) badge.dataset.imageBytes = bytes;
 }
 function singleMediaHtml(img, w, h){
     if(isFileMediaItem(img) || isTextMediaItem(img)) return `<div class="node-img media-card media-file-card" style="width:${w}px;height:${h}px"><div class="media-card-icon">${documentSoftwareIconHtml(img)}</div><div class="media-card-title">${escapeHtml(img.name || tr('smart.fileLabel'))}</div><div class="media-document-status ${img.document?.status === 'error' || img.document?.status === 'unsupported' ? 'has-error' : ''}" title="${escapeAttr(documentStatusText(img))}">${escapeHtml(documentStatusText(img) || tr('smart.fileAgentHint'))}</div><button type="button" class="media-document-preview" data-document-preview-url="${escapeAttr(img.url || '')}" data-document-name="${escapeAttr(img.name || '')}">${escapeHtml(tr('smart.previewFileText'))}</button></div>`;
@@ -13908,7 +13917,7 @@ function nodeBodyHtml(node, layout){
         // A mixed result node is still running as a whole, but every completed
         // slot is already a real image. Keep the normal image metadata/classes
         // so it can be selected and previewed without waiting for other slots.
-        const completed = imgs.map((img, index) => `<div class="loading-cell thumb-item result-image-tile generation-complete-cell" data-generation-complete="1" data-image-index="${index}" data-image-number="${index + 1}"><span class="result-image-index" aria-hidden="true">${index + 1}</span>${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img)}</div>`).join('');
+        const completed = imgs.map((img, index) => `<div class="loading-cell thumb-item result-image-tile generation-complete-cell" data-generation-complete="1" data-image-index="${index}" data-image-number="${index + 1}">${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img)}</div>`).join('');
         const pendingTasks = smartPendingTasks(node);
         const pending = Array.from({length:waiting}).map((_, index) => `<div class="loading-cell">${generationProgressRingHtml(node, true, pendingTasks[index] || null, false)}</div>`).join('');
         return `<div class="loading-skeleton generation-mixed-grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));width:${layout.width}px;height:${layout.height}px;padding:8px;box-sizing:border-box">${completed}${pending}</div>${generationBatchCancelHtml(node)}`;
@@ -13943,7 +13952,7 @@ function nodeBodyHtml(node, layout){
             ? Math.round(Number(layout.gridMaxHeight))
             : visibleRows * Number(layout.thumbH || layout.thumb || 96) + Math.max(0, visibleRows - 1) * 8;
         const overflow = Boolean(layout.scrollable) || Number(layout.rows || 1) > visibleRows;
-        return `<div class="thumb-grid result-image-grid" data-thumb-scroll="1" data-thumb-overflow="${overflow ? '1' : '0'}" style="--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-w:${layout.thumbW || layout.thumb}px; --thumb-h:${layout.thumbH || layout.thumb}px; --thumb-max-height:${maxHeight}px">${imgs.map((img, i) => `<div class="thumb-item result-image-tile ${selectedImage.nodeId === node.id && selectedImage.index === i ? 'image-selected' : ''}" data-image-index="${i}" data-image-number="${i + 1}"><span class="result-image-index" aria-hidden="true">${i + 1}</span>${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img)}<button class="mini-x image-delete" type="button" data-image-index="${i}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>${recoveryActions}`;
+        return `<div class="thumb-grid result-image-grid" data-thumb-scroll="1" data-thumb-overflow="${overflow ? '1' : '0'}" style="--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-w:${layout.thumbW || layout.thumb}px; --thumb-h:${layout.thumbH || layout.thumb}px; --thumb-max-height:${maxHeight}px">${imgs.map((img, i) => `<div class="thumb-item result-image-tile ${selectedImage.nodeId === node.id && selectedImage.index === i ? 'image-selected' : ''}" data-image-index="${i}" data-image-number="${i + 1}">${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img)}<button class="mini-x image-delete" type="button" data-image-index="${i}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>${recoveryActions}`;
     }
     // 单图节点的右上角只保留“删除节点”按钮，避免和图片级删除按钮重叠。
     // 图片级删除仍保留给多图节点及分组，用于移除其中一张图片而不删除容器。
@@ -14181,6 +14190,7 @@ function smartNodeToolbarHtml(node){
         {key:'background-remove', icon:'eraser', label:imageCount > 1 ? '批量去背景' : '去背景', enabled:canUseBackgroundRemoval},
         {key:'product-retouch', icon:'sparkles', label:'产品精修', enabled:canUseSharedImageEditor && !sharedCanvasMode},
         {key:'crop', icon:'crop', label:'裁剪', enabled:canUseSharedImageEditor},
+        {key:'compress', icon:'minimize-2', label:tr('smart.compressImage'), enabled:canUseSharedImageEditor},
         {key:'detail-slice', icon:'scissors', label:'长图切片', enabled:canUseSharedImageEditor},
         {key:'local-repair', icon:'scan-line', label:'局部修复', enabled:canUseSharedImageEditor},
         {key:'rotate', icon:'rotate-cw', label:'旋转', enabled:canUseSharedImageEditor},
@@ -15475,7 +15485,7 @@ function runSmartNodeToolbarAction(nodeId, action, anchorElement=null){
     if(action === 'vectorize'){ window.openSmartImageVectorizer(nodeId, index, anchorElement); return; }
     if(action === 'detail-slice'){ window.openSmartDetailSlice?.(nodeId, index); return; }
     if(action === 'local-repair'){ openDetailRepair(nodeId,index); return; }
-    const modeMap = {crop:'crop', outpaint:'outpaint', mask:'mask', erase:'mask', 'protection-mask':'protection-mask', ocr:'ocr', brush:'brush', 'smart-edit':'smart-edit', grid:'grid'};
+    const modeMap = {crop:'crop', compress:'compress', outpaint:'outpaint', mask:'mask', erase:'mask', 'protection-mask':'protection-mask', ocr:'ocr', brush:'brush', 'smart-edit':'smart-edit', grid:'grid'};
     openImageEditor(nodeId, index);
     setImageEditMode(modeMap[action] || 'preview', true);
     if(action === 'grid' && currentGridJoinItems().length > 1){
@@ -16128,6 +16138,7 @@ const smartNodeMedia = XiaomeiSmartNodeMedia.create({
     isVideo:isVideoMediaItem,
     isPreview:isSmartPreviewImage,
     proxy:proxiedMediaUrl,
+    fileSizeMeasured:updateImageResolutionBadgeElement,
     measured({node, item, slot, card}){
         if(slot?.hasAttribute('data-image-index')){
             applyThumbDisplaySizeToElement(slot, item, Math.max(slot.clientWidth, slot.clientHeight));
@@ -18866,7 +18877,7 @@ function setImageEditMode(mode, userTouched=false){
         smartGrid.endDrag();
         smartEditRevision++;
     }
-    imageEditMode = ['preview','crop','outpaint','mask','protection-mask','ocr','brush','resize','grid'].includes(mode) ? mode : 'preview';
+    imageEditMode = ['preview','crop','outpaint','mask','protection-mask','ocr','brush','compress','grid'].includes(mode) ? mode : 'preview';
     if(prev === 'ocr' && imageEditMode !== 'ocr') smartOcr.leave();
     const cropCanvasEl = document.getElementById('cropCanvas');
     const previewStageEl = document.getElementById('previewStage');
@@ -18883,9 +18894,11 @@ function setImageEditMode(mode, userTouched=false){
     const isPreview = imageEditMode === 'preview';
     const isOutpaint = imageEditMode === 'outpaint';
     const isOcr = imageEditMode === 'ocr';
+    const isCompress = imageEditMode === 'compress';
     const isCompareNodePreview = smartPreview.comparingNode();
     imageEditModal?.classList.toggle('outpaint-redesign', isOutpaint);
     imageEditModal?.classList.toggle('ocr-redesign', isOcr);
+    imageEditModal?.classList.toggle('compress-mode', isCompress);
     imageEditModal?.classList.toggle('compare-node-preview', isCompareNodePreview);
     if(!isPreview) smartPreview.suspend();
     cropCanvasEl.style.display = isPreview ? 'none' : '';
@@ -18896,7 +18909,7 @@ function setImageEditMode(mode, userTouched=false){
     if(previewCopyBtn) previewCopyBtn.style.display = isPreview && !isVideoPreview ? 'inline-flex' : 'none';
     if(previewPhotoshopBtn) previewPhotoshopBtn.style.display = isPreview && !isVideoPreview ? 'inline-flex' : 'none';
     if(previewDownloadAllBtn) previewDownloadAllBtn.style.display = isPreview && !isVideoPreview && !isCompareNodePreview && previewDownloadGroupItems().length > 1 ? 'inline-flex' : 'none';
-    if(modeBar) modeBar.style.display = isVideoPreview ? 'none' : '';
+    if(modeBar) modeBar.style.display = isVideoPreview || isCompress ? 'none' : '';
     if(videoFrameTools) videoFrameTools.style.display = isVideoPreview && isPreview ? 'flex' : 'none';
     if(zoomLabel) zoomLabel.style.display = isVideoPreview ? 'none' : '';
     if(cancelBtn){
@@ -18906,7 +18919,7 @@ function setImageEditMode(mode, userTouched=false){
     cropCanvasEl.classList.toggle('mask-mode', isImageMaskMode());
     cropCanvasEl.classList.toggle('ocr-mode', imageEditMode === 'ocr');
     cropCanvasEl.classList.toggle('brush-mode', imageEditMode === 'brush');
-    cropCanvasEl.classList.toggle('resize-mode', imageEditMode === 'resize');
+    cropCanvasEl.classList.toggle('compress-mode', isCompress);
     cropCanvasEl.classList.toggle('grid-mode', imageEditMode === 'grid');
     cropCanvasEl.classList.toggle('outpaint-mode', imageEditMode === 'outpaint');
     document.querySelectorAll('[data-image-edit-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.imageEditMode === imageEditMode));
@@ -18922,14 +18935,24 @@ function setImageEditMode(mode, userTouched=false){
         : '涂抹要抹除的区域，应用后生成清理结果';
     document.getElementById('imageOcrTools')?.classList.toggle('active', isOcr);
     document.getElementById('imageBrushTools').classList.toggle('active', imageEditMode === 'brush');
-    document.getElementById('imageResizeTools')?.classList.toggle('active', imageEditMode === 'resize');
+    document.getElementById('imageCompressTools')?.classList.toggle('active', isCompress);
     document.getElementById('imageGridTools').classList.toggle('active', imageEditMode === 'grid');
     smartGrid.sync();
-    smartImageEditor.resizeControls();
+    smartImageEditor.compressionControls();
     const outpaintBar = document.getElementById('outpaintActionBar');
     if(outpaintBar) outpaintBar.style.display = isOutpaint ? 'flex' : 'none';
     if(isOutpaint) syncOutpaintControls();
     const applyBtn = document.getElementById('imageEditApplyBtn');
+    if(prev === 'compress' && !isCompress){
+        applyBtn.disabled = false;
+        applyBtn.classList.remove('is-busy');
+        delete applyBtn.dataset.compressIcon;
+        const statusEl = document.getElementById('imageCropStatus');
+        if(statusEl){
+            statusEl.textContent = '';
+            delete statusEl.dataset.tone;
+        }
+    }
     if(isPreview){
         document.getElementById('imageEditTitle').textContent = isCompareNodePreview
             ? smartCompareText('smart.compareNodePreviewTitle', '对比预览')
@@ -18951,10 +18974,11 @@ function setImageEditMode(mode, userTouched=false){
             document.getElementById('imageEditTitle').textContent = '保护蒙版';
             document.getElementById('imageEditSub').textContent = '涂抹要保留的区域，生成后可下载并用于产品保护';
             applyBtn.innerHTML = '<i data-lucide="scan" class="w-4 h-4"></i><span>生成蒙版节点</span>';
-        } else if(imageEditMode === 'resize'){
-            document.getElementById('imageEditTitle').textContent = '缩放图片';
-            document.getElementById('imageEditSub').textContent = '选择缩小倍数，应用会替换当前原图';
-            applyBtn.innerHTML = `<i data-lucide="minimize-2" class="w-4 h-4"></i><span>应用缩放</span>`;
+        } else if(isCompress){
+            document.getElementById('imageEditTitle').textContent = tr('smart.compressImage');
+            document.getElementById('imageEditSub').textContent = tr('smart.compressHint');
+            applyBtn.dataset.compressIcon = 'minimize-2';
+            applyBtn.innerHTML = `<i data-lucide="minimize-2" class="w-4 h-4"></i><span>${escapeHtml(tr('smart.compressApply'))}</span>`;
         } else {
             const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'mask' ? 'eraser' : imageEditMode === 'ocr' ? 'scan-text' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
             const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'mask' ? 'canvas.applyMask' : imageEditMode === 'ocr' ? 'canvas.applyBrush' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
@@ -18980,6 +19004,12 @@ function setImageEditMode(mode, userTouched=false){
             smartImageEditor.refit(true);
             smartImageEditor.applyZoom();
             smartOcr.schedule();
+        });
+    } else if(isCompress){
+        requestAnimationFrame(() => {
+            if(imageEditMode !== 'compress' || !imageEditModal.classList.contains('open')) return;
+            smartImageEditor.refit(true);
+            smartImageEditor.applyZoom();
         });
     }
     smartInk.refreshTools();
@@ -19085,9 +19115,11 @@ function resetImageEditZoom(){
 }
 function updateZoomLabel(){
     const el = document.getElementById('imageEditZoomLabel');
-    if(!el) return;
+    const compressZoomValue = document.getElementById('compressZoomValue');
     const scale = imageEditMode === 'preview' ? smartPreview.zoom() : smartImageEditor.zoom();
-    el.textContent = Math.round(scale * 100) + '%';
+    const label = Math.round(scale * 100) + '%';
+    if(el) el.textContent = label;
+    if(compressZoomValue) compressZoomValue.textContent = label;
 }
 function renderCropBox(){ smartImageEditor.paint(); }
 function outpaintRatioInfo(key=outpaintRatioPreset){
@@ -19428,10 +19460,7 @@ function onSmartEditSourceReady(original, width, height){
         scheduleSave();
     }
     if(imageEditMode !== 'preview') smartImageEditor.applyZoom();
-    else {
-        smartImageEditor.resizeControls();
-        resizeEditDrawCanvas();
-    }
+    else resizeEditDrawCanvas();
     smartInk.reset();
     resetCropBox();
     if(imageEditMode === 'grid') refreshGridSplitPreview();
@@ -19450,6 +19479,7 @@ function closeImageEditor(){
     imageEditModal.classList.remove('open');
     imageEditModal.classList.remove('outpaint-redesign');
     imageEditModal.classList.remove('ocr-redesign');
+    imageEditModal.classList.remove('compress-mode');
     imageEditModal.classList.remove('compare-node-preview');
     document.getElementById('outpaintSizeMenu')?.classList.remove('open');
     document.getElementById('outpaintAutoBtn')?.setAttribute('aria-expanded', 'false');
@@ -19471,14 +19501,15 @@ function closeImageEditor(){
     imageEditModeTouched = false;
     document.getElementById('imageEditStage')?.classList.remove('overflow-x', 'overflow-y', 'preview-mode');
     const cropCanvasEl = document.getElementById('cropCanvas');
-    cropCanvasEl?.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode', 'resize-mode');
+    cropCanvasEl?.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode', 'compress-mode');
     const textCanvas = editTextCanvas();
     if(textCanvas){ textCanvas.style.left = ''; textCanvas.style.top = ''; }
     updatePreviewNavButtons();
 }
-async function uploadCroppedBlob(blob, name, signal){
+async function uploadCroppedBlob(blob, name, signal, targetBytes=null){
     const form = new FormData();
     form.append('files', blob, name);
+    if(targetBytes !== null) form.append('target_image_bytes', String(targetBytes));
     const response = await fetch('/api/ai/upload', {method:'POST', body:form, signal});
     if(!response.ok){
         throw new Error(await smartResponseErrorMessage(response, '图片上传失败（' + response.status + '）'));
@@ -19552,19 +19583,21 @@ async function exportSmartDrawingBoardNode(node){
     toast(node.drawingBoard.dirty ? tr('smart.drawingBoardExportDoneWithChanges') : tr('smart.drawingBoardExportDone'));
     return true;
 }
-function replaceEditedImage(file, extra={}){
+function replaceEditedImage(file, extra={}, {preserveGeometry=false}={}){
     const {node, index} = currentEditImage();
     if(!node || !file) return false;
     // 其它编辑动作会让本次扩图的原图定位关系失效。
-    delete node.outpaintPreserve;
+    if(!preserveGeometry) delete node.outpaintPreserve;
     node.images[index] = {
         ...(node.images[index] || {}), ...file,
         originalLocalUrl:file.url, localUrl:file.url, sourceUrl:file.url,
         local_url:file.url, source_url:file.url,
         kind:file.kind || mediaKindForItem(file), natural_w:0, natural_h:0, ...extra
     };
-    if(!extra.localRepair) delete node.images[index].localRepair;
-    if((node.images || []).length === 1){ delete node.w; delete node.h; }
+    if(!preserveGeometry){
+        if(!extra.localRepair) delete node.images[index].localRepair;
+        if((node.images || []).length === 1){ delete node.w; delete node.h; }
+    }
     selectedId = node.id; selectedImage = {nodeId:node.id, index};
     return true;
 }
@@ -19583,10 +19616,9 @@ function applyOutpaintSizeToSmartParams(width, height, subject=currentEditImage(
 function smartEditOutputName(edit, mode){
     if(mode === 'crop') return (edit.image.name || 'image').replace(/\.[^.]+$/, '') + '_crop.png';
     const name = downloadNameForMediaItem(edit.image, 'image');
-    const base = safeExportFileName(name.replace(/\.[^.]+$/, ''), 'image');
-    return base + '_resize_' + Math.round(edit.resizeBy * 100) + 'pct.png';
+    return safeExportFileName(edit.image.name || name, name);
 }
-function commitSmartCropOrResize(edit, mode, output, file){
+function commitSmartImageEdit(edit, mode, output, file){
     const {node, image, index} = edit;
     const {width, height} = output;
     const dims = {kind:'image', natural_w:width, natural_h:height, width, height};
@@ -19605,13 +19637,17 @@ function commitSmartCropOrResize(edit, mode, output, file){
         addConnection(node.id, cropped.id, 'flow');
     } else {
         const extra = mode === 'crop' ? dims : {...dims, role:image.role || ''};
-        if(!replaceEditedImage(file, extra)) return;
+        if(!replaceEditedImage(file, extra, {preserveGeometry:mode === 'compress'})) return;
     }
     closeImageEditor();
     render();
     scheduleSave();
     if(mode === 'crop' && edit.localRepair) toast('已保留原图并裁出局部，可连接绘画节点修改');
     else if(mode === 'crop') toast(tr('smart.cropSaved'));
+    else {
+        const {original_bytes, uploaded_bytes} = file.auto_compressed;
+        toast(tr('smart.compressSaved').replace('{before}', smartUploadSizeLabel(original_bytes)).replace('{after}', smartUploadSizeLabel(uploaded_bytes)));
+    }
 }
 function applyImageCrop(){ return smartImageEditor.apply('crop'); }
 function promptForOutpaintModel(){
@@ -19913,7 +19949,6 @@ function applyImageGridJoin(){
         toast('已输出拼接图片');
     });
 }
-function applyImageResize(){ return smartImageEditor.apply('resize'); }
 function applyImageEdit(){
     if(imageEditMode === 'preview') return;
     if(imageEditMode === 'outpaint') return applyImageOutpaint();
@@ -19921,7 +19956,7 @@ function applyImageEdit(){
     if(imageEditMode === 'mask') return applyImageMask();
     if(imageEditMode === 'ocr') return smartOcr.generate();
     if(imageEditMode === 'brush') return applyImageBrush();
-    if(imageEditMode === 'resize') return applyImageResize();
+    if(imageEditMode === 'compress') return smartImageEditor.apply('compress');
     if(imageEditMode === 'grid') return applyImageGridSplit();
     return applyImageCrop();
 }
@@ -20621,10 +20656,9 @@ function bindImageReferenceThumb(el, node, item, items, canReorder, options={}){
             const nextOrder = isBatch ? currentOrder.map(key => rowKeys.has(key) ? rowOrder[rowIndex++] : key) : rowOrder;
             const changed = !sameOrderedIds(currentOrder, nextOrder);
             if(changed){
-                referenceMutationUndo(node.id);
-                node.inputRefOrder = nextOrder;
+                const saved = commitSmartInputRefOrder(node, items, nextOrder);
                 if(inputThumbsRow) delete inputThumbsRow.dataset.thumbsSig;
-                scheduleSave();
+                if(saved) scheduleSave();
             }
             let targetRect = el.getBoundingClientRect();
             if(changed) render();
@@ -20768,13 +20802,19 @@ function sameOrderedIds(a, b){
 }
 function inputRefOrderForItems(node, items){
     const stable = (node?.inputRefOrder || []).some(key => String(key).startsWith('ref|'));
-    const keys = (items || []).map(item => stable ? `ref|${referenceMaterialKey(item)}` : inputRefKey(item)).filter(Boolean);
-    const available = new Set(keys);
-    const stored = Array.isArray(node?.inputRefOrder)
-        ? node.inputRefOrder.map(key => String(key || '')).filter(key => available.has(key))
-        : [];
-    const seen = new Set(stored);
-    return [...stored, ...keys.filter(key => !seen.has(key))];
+    return orderedSmartInputReferences(node, items)
+        .map(item => stable ? `ref|${referenceMaterialKey(item)}` : inputRefKey(item))
+        .filter(Boolean);
+}
+function commitSmartInputRefOrder(node, items, order){
+    const upstream = smartPaintAgentOrderUpdates(node, items, order);
+    if(upstream.some(({source}) => !collabCanEditNode(source.id))) return false;
+    referenceMutationUndo(node.id);
+    node.inputRefOrder = order;
+    upstream.forEach(({source, keys}) => {
+        source.inputRefOrder = keys.map(key => `ref|${key}`);
+    });
+    return true;
 }
 function reorderInputThumb(currentNode, items, from, to, placement='before'){
     if(from < 0 || to < 0 || from >= items.length || to >= items.length) return;
@@ -20788,11 +20828,7 @@ function reorderInputThumb(currentNode, items, from, to, placement='before'){
     const currentOrder = inputRefOrderForItems(currentNode, items);
     const nextOrder = movedBeforeAfterIds(currentOrder, fromKey, toKey, placement);
     if(sameOrderedIds(currentOrder, nextOrder)) return;
-    // 排序只属于当前绘画节点。不要改写来源上传节点的 images，也不要交换
-    // 来源节点坐标，否则左侧素材会在拖动参考图时被意外挪动。
-    if(typeof referenceMutationUndo === 'function') referenceMutationUndo(currentNode.id);
-    else pushUndo();
-    currentNode.inputRefOrder = nextOrder;
+    if(!commitSmartInputRefOrder(currentNode, items, nextOrder)) return;
     if(inputThumbsRow) delete inputThumbsRow.dataset.thumbsSig;
     render();
     scheduleSave();
@@ -20867,7 +20903,9 @@ function setSmartDropCopyEffect(e){
 function smartUploadSizeLabel(bytes){
     const value = Number(bytes || 0);
     if(!Number.isFinite(value) || value <= 0) return '';
-    return `${(value / (1024 * 1024)).toFixed(1)}MB`;
+    if(value < 1000) return `${value} B`;
+    if(value < 1000000) return `${(value / 1000).toFixed(1)} KB`;
+    return `${(value / 1000000).toFixed(2)} MB`;
 }
 function showSmartAutoCompressedUploadNotice(files){
     const items = (files || []).filter(file => file?.auto_compressed);
@@ -22307,6 +22345,54 @@ function inputRefKey(img){
 function orderedSmartInputReferences(node, images){
     return generationReferences.ordered(node, images);
 }
+function smartPaintAgentInputs(node){
+    if(node?.type !== SMART_PAINT_NODE_TYPE && node?.type !== 'smart-image') return [];
+    return inputNodesFor(node).filter(source => source.type === 'smart-agent');
+}
+function smartSharedAgentReferenceGroups(sources, paintKeys){
+    const available = new Set(paintKeys);
+    const groups = [];
+    for(const source of sources){
+        if(agentOutputMode(source) !== 'text-image') continue;
+        const refs = promptNodeInputMediaForLLM(source);
+        const keys = refs.map(referenceMaterialKey);
+        const shared = new Set();
+        refs.forEach((ref, index) => {
+            if(!ref.sourceMissing && available.delete(keys[index])) shared.add(keys[index]);
+        });
+        if(shared.size > 1) groups.push({source, keys, shared});
+    }
+    return groups;
+}
+function reorderSharedInputSlots(keys, shared, sourceOrder){
+    const ordered = sourceOrder.filter(key => shared.has(key));
+    let index = 0;
+    return keys.map(key => shared.has(key) ? ordered[index++] : key);
+}
+function smartPaintAgentOrderUpdates(node, items, order){
+    const sources = smartPaintAgentInputs(node);
+    if(!sources.length) return [];
+    const stable = (node.inputRefOrder || []).some(key => String(key).startsWith('ref|'));
+    const materialByOrderKey = new Map(items.map(ref => {
+        const material = referenceMaterialKey(ref);
+        return [stable ? `ref|${material}` : inputRefKey(ref), material];
+    }));
+    const paintOrder = order.map(key => materialByOrderKey.get(key)).filter(Boolean);
+    return smartSharedAgentReferenceGroups(sources, paintOrder).flatMap(({source, keys, shared}) => {
+        const reordered = reorderSharedInputSlots(keys, shared, paintOrder);
+        return sameOrderedIds(keys, reordered) ? [] : [{source, keys:reordered}];
+    });
+}
+function applySmartPaintUpstreamOrder(node, refs){
+    const sources = smartPaintAgentInputs(node);
+    if(!sources.length) return refs;
+    const refsByKey = new Map(refs.map(ref => [referenceMaterialKey(ref), ref]));
+    let order = [...refsByKey.keys()];
+    for(const {keys, shared} of smartSharedAgentReferenceGroups(sources, order)){
+        order = reorderSharedInputSlots(order, shared, keys);
+    }
+    return order.map(key => refsByKey.get(key));
+}
 function blockedInputRefKeys(node){
     const blocked = new Set(Array.isArray(node?.blockedInputRefs) ? node.blockedInputRefs.filter(Boolean) : []);
     const transient = globalThis.smartCanvasTransientBlockedInputRefs;
@@ -22656,7 +22742,10 @@ function syncReferenceTarget(nodeId){
             bindSmartPreviewImageFallbacks(slot);
         }
     }
-    if(selectedId === nodeId) renderInputThumbsRow(node);
+    const selected = selectedNode();
+    if(selected?.id === nodeId || (node.type === 'smart-agent' && smartPaintAgentInputs(selected).includes(node))){
+        renderInputThumbsRow(selected);
+    }
     if(isSmartAiRenderNode(node)) render({nodeIds:[nodeId]});
     scheduleConnectionLayerRefresh();
     notifyCanvasTaskScopeChange();
@@ -27696,6 +27785,10 @@ window.addEventListener('resize', () => {
     scheduleSmartCanvasImageResolution();
     if(composer.classList.contains('open')) positionComposerForNode(selectedNode());
     smartOcr.schedule();
+    if(cropState && imageEditMode === 'compress'){
+        smartImageEditor.refit(true);
+        smartImageEditor.applyZoom();
+    }
     if(cropState) syncImageEditOverflow();
     if(imageEditModal.classList.contains('open') && imageEditMode === 'preview') smartPreview.syncFrame();
 });

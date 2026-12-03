@@ -362,21 +362,74 @@
   }
   function renderModelPicker() {
     const providerList = $('modelProviderList'); const modelList = $('modelModelList'); const status = $('modelPickerStatus'); if (!providerList || !modelList) return;
+    const providerSection = $('modelProviderSection');
+    const providerCountEl = $('modelProviderCount');
+    const modelSectionTitle = $('modelModelSectionTitle');
+    const modelCountEl = $('modelModelCount');
+    const searchClear = $('modelPickerSearchClear');
+    const query = String(state.modelQuery || '').trim().toLocaleLowerCase();
+    if (searchClear) searchClear.hidden = !query;
     const providers = chatModelProviders(); const currentProvider = currentChatProvider();
-    providerList.innerHTML = providers.length ? providers.map((provider) => `<button class="model-provider-option ${provider.id === state.chatProvider ? 'active' : ''}" type="button" data-model-provider="${escapeHtml(provider.id)}"><span>${escapeHtml(provider.name || provider.id)}</span><small>${uniqueModels(provider.chat_models).length} 个模型</small></button>`).join('') : `<div class="model-picker-empty">${state.modelLoading ? '正在读取可用模型…' : state.modelError || '当前没有可用的对话模型'}</div>`;
-    const models = currentProvider ? uniqueModels(currentProvider.chat_models) : [];
-    modelList.innerHTML = models.length ? models.map((model) => `<button class="model-option ${model === state.chatModel ? 'active' : ''}" type="button" data-chat-model="${escapeHtml(model)}"><span>${escapeHtml(shortModelName(model))}</span><small>${escapeHtml(model)}</small>${model === state.chatModel ? '<b>✓</b>' : ''}</button>`).join('') : `<div class="model-picker-empty">${state.modelError || '请先选择一个有聊天模型的平台'}</div>`;
-    if (status) status.textContent = state.modelError ? state.modelError : state.modelLoading ? '正在同步 API 模型…' : currentProvider ? `当前：${currentProvider.name || currentProvider.id} · ${shortModelName(state.chatModel)}` : '未选择模型';
+    if (providerSection) providerSection.hidden = Boolean(query) || !providers.length;
+    if (providerCountEl) providerCountEl.textContent = providers.length ? `${providers.length} 个` : '';
+    providerList.innerHTML = providers.length ? providers.map((provider) => {
+      const count = uniqueModels(provider.chat_models).length;
+      const name = provider.name || provider.id;
+      const active = provider.id === state.chatProvider;
+      return `<button class="model-provider-option ${active ? 'active' : ''}" type="button" data-model-provider="${escapeHtml(provider.id)}" title="${escapeHtml(`${name}（${count} 个模型）`)}"><span class="model-provider-name">${escapeHtml(name)}</span><small class="model-provider-count">${count}</small></button>`;
+    }).join('') : `<div class="model-picker-empty">${state.modelLoading ? '正在读取可用模型…' : state.modelError || '当前没有可用的对话模型'}</div>`;
+
+    if (query) {
+      const matches = [];
+      providers.forEach((provider) => {
+        const providerName = provider.name || provider.id;
+        uniqueModels(provider.chat_models).forEach((model) => {
+          const shortName = shortModelName(model);
+          const haystack = `${providerName} ${provider.id} ${shortName} ${model}`.toLocaleLowerCase();
+          if (haystack.includes(query)) matches.push({ providerId: provider.id, providerName, model, shortName });
+        });
+      });
+      if (modelSectionTitle) modelSectionTitle.textContent = '匹配模型';
+      if (modelCountEl) modelCountEl.textContent = `${matches.length} 个`;
+      modelList.innerHTML = matches.length ? matches.map(({ providerId, providerName, model, shortName }) => {
+        const active = providerId === state.chatProvider && model === state.chatModel;
+        const showFullId = shortName !== model;
+        return `<button class="model-option ${showFullId ? '' : 'is-single-line'} ${active ? 'active' : ''}" type="button" data-chat-model="${escapeHtml(model)}" data-chat-provider="${escapeHtml(providerId)}" title="${escapeHtml(`${providerName} · ${model}`)}"><span class="model-option-name">${escapeHtml(shortName)}</span>${showFullId ? `<small class="model-option-id">${escapeHtml(model)}</small>` : ''}<span class="model-option-meta"><em class="model-option-provider">${escapeHtml(providerName)}</em>${active ? `<b class="model-option-check" aria-hidden="true">${commerceIcon('Check')}</b>` : ''}</span></button>`;
+      }).join('') : `<div class="model-picker-empty">未找到与「${escapeHtml(state.modelQuery.trim())}」匹配的模型</div>`;
+    } else {
+      const models = currentProvider ? uniqueModels(currentProvider.chat_models) : [];
+      if (modelSectionTitle) modelSectionTitle.textContent = currentProvider ? `模型` : '模型';
+      if (modelCountEl) modelCountEl.textContent = models.length ? `${models.length} 个` : '';
+      modelList.innerHTML = models.length ? models.map((model) => {
+        const shortName = shortModelName(model);
+        const active = model === state.chatModel;
+        const showFullId = shortName !== model;
+        return `<button class="model-option ${showFullId ? '' : 'is-single-line'} ${active ? 'active' : ''}" type="button" data-chat-model="${escapeHtml(model)}" title="${escapeHtml(model)}"><span class="model-option-name">${escapeHtml(shortName)}</span>${showFullId ? `<small class="model-option-id">${escapeHtml(model)}</small>` : ''}${active ? `<b class="model-option-check" aria-hidden="true">${commerceIcon('Check')}</b>` : ''}</button>`;
+      }).join('') : `<div class="model-picker-empty">${state.modelLoading ? '正在同步 API 模型…' : state.modelError || '请先选择一个有聊天模型的平台'}</div>`;
+    }
+
+    if (status) {
+      const statusText = state.modelError ? state.modelError : state.modelLoading ? '正在同步 API 模型…' : currentProvider ? `${currentProvider.name || currentProvider.id} · ${shortModelName(state.chatModel)}` : '未选择模型';
+      status.textContent = statusText;
+      status.title = currentProvider && state.chatModel ? `${currentProvider.name || currentProvider.id} · ${state.chatModel}` : statusText;
+      status.classList.toggle('is-ready', Boolean(currentProvider && state.chatModel && !state.modelError && !state.modelLoading));
+    }
     q('[data-model-provider]', providerList).forEach((button) => { button.onclick = () => selectChatProvider(button.dataset.modelProvider); });
-    q('[data-chat-model]', modelList).forEach((button) => { button.onclick = () => selectChatModel(button.dataset.chatModel); });
+    q('[data-chat-model]', modelList).forEach((button) => { button.onclick = () => selectChatModel(button.dataset.chatModel, button.dataset.chatProvider || ''); });
     updateModelButton();
   }
   function selectChatProvider(providerId) {
     const provider = chatModelProviders().find((item) => item.id === providerId); if (!provider) return;
     const models = uniqueModels(provider.chat_models); const saved = storedModelSelection(); state.chatProvider = provider.id; state.chatModel = models.includes(saved.providerModels[provider.id]) ? saved.providerModels[provider.id] : models[0] || '';
     saveModelSelection(); renderModelPicker();
+    requestAnimationFrame(() => $('modelModelList')?.querySelector('.model-option.active')?.scrollIntoView({ block: 'nearest' }));
   }
-  function selectChatModel(model) {
+  function selectChatModel(model, providerId = '') {
+    if (providerId && providerId !== state.chatProvider) {
+      const targetProvider = chatModelProviders().find((item) => item.id === providerId);
+      if (!targetProvider) return;
+      state.chatProvider = targetProvider.id;
+    }
     const provider = currentChatProvider(); const models = uniqueModels(provider?.chat_models); if (!provider || !models.includes(model)) return;
     state.chatModel = model; saveModelSelection(); renderModelPicker(); toggleModelPicker(false); toast(`已切换到 ${shortModelName(model)}`);
   }
@@ -395,8 +448,25 @@
   }
   function toggleModelPicker(force) {
     const button = $('modelPickerButton'); const popover = $('modelPickerPopover'); if (!button || !popover) return;
-    const open = typeof force === 'boolean' ? force : popover.hidden; popover.hidden = !open; popover.classList.toggle('is-open', open); button.setAttribute('aria-expanded', String(open));
-    if (open) { renderModelPicker(); if (!state.modelProviders.length && !state.modelLoading) loadModelProviders(); }
+    const open = typeof force === 'boolean' ? force : popover.hidden;
+    if (open) {
+      toggleResourcePicker(false);
+      toggleAssistantSkillPicker(false);
+      toggleConversationHistory(false);
+      toggleChatHistory(false);
+      state.modelQuery = '';
+      const searchInput = $('modelPickerSearch');
+      if (searchInput) searchInput.value = '';
+    }
+    popover.hidden = !open; popover.classList.toggle('is-open', open); button.setAttribute('aria-expanded', String(open));
+    if (open) {
+      renderModelPicker();
+      if (!state.modelProviders.length && !state.modelLoading) loadModelProviders();
+      requestAnimationFrame(() => {
+        $('modelProviderList')?.querySelector('.model-provider-option.active')?.scrollIntoView({ block: 'nearest' });
+        $('modelModelList')?.querySelector('.model-option.active')?.scrollIntoView({ block: 'nearest' });
+      });
+    }
   }
   function setSiteState(message, kind = 'ok') { const node = $('siteState'); if (!node) return; node.innerHTML = `<i></i>${escapeHtml(message)}`; node.querySelector('i').style.background = kind === 'error' ? '#e96474' : kind === 'busy' ? '#f6ae24' : ''; }
   function setJobState(message, kind = '') { $('jobMessage').textContent = text(message, '尚未开始采集'); const pulse = $('jobPulse'); pulse.className = `status-pulse ${kind ? `is-${kind}` : ''}`; }
@@ -411,6 +481,7 @@
       return { site: target.site, id: `${target.site}-login`, pageType: 'other', title: `${target.label}登录` };
     }
     const matched = url ? api?.classify?.(url) || null : null;
+    if (matched?.id === 'jd-detail' && isDetailCommerceUrl(url)) return null;
     // 有些站点在同一 URL 内切换详情弹窗。桌面采集器确认页型后，优先
     // 使用该同站点页型；站内跳转会在 updateCommerceTabFromSurface 中清掉它。
     const remembered = tab?.siteAssistantProfile;
@@ -1407,11 +1478,16 @@
     $('productSummaryTitle').title = title;
     const idLabel = profile.site === 'amazon' ? 'ASIN' : profile.site === 'ebay' ? '刊登编号' : '商品ID';
     $('productSummaryIdLabel').textContent = idLabel;
-    $('productSummaryId').textContent = marketplace.productId || '页面未提供';
+    const marketIdNode = $('productSummaryId');
+    marketIdNode.textContent = marketplace.productId || '页面未提供';
+    marketIdNode.classList.toggle('is-empty', !marketplace.productId);
     $('copyProductId').hidden = !marketplace.productId;
     $('productSummaryCategoryLabel').textContent = '站点';
-    $('productSummaryCategory').textContent = facts.get('站点') || '未返回';
-    $('copyProductCategory').hidden = !facts.get('站点');
+    const marketSite = facts.get('站点') || '';
+    const marketCategoryNode = $('productSummaryCategory');
+    marketCategoryNode.textContent = marketSite || '未返回';
+    marketCategoryNode.classList.toggle('is-empty', !marketSite);
+    $('copyProductCategory').hidden = !marketSite;
     if (marketplace.mainImage) {
       thumbImage.src = marketplace.mainImage;
       thumb.classList.add('has-image');
@@ -1454,6 +1530,7 @@
       + (loaded.reviews?.status === 'ready' && context.comments?.length ? `<div class="marketplace-review-preview">${context.comments.slice(0, 8).map((item) => `<p>${escapeHtml(typeof item === 'string' ? item : item.text || '')}</p>`).join('')}</div>` : '');
     if (tab && !tab.marketplacePanelInitialized) { tab.marketplacePanelInitialized = true; tab.productInfoExpanded = true; }
     applyProductInfoExpandedForTab(true);
+    updateProductInfoSummaryBadge();
   }
   function renderSiteAssistantPending(tab = activeCommerceTab(), message = '') {
     const profile = assistantProfileForTab(tab);
@@ -1472,8 +1549,9 @@
       if (empty) { empty.style.display = ''; empty.textContent = statusMessage; }
       if (tab && !tab.marketplacePanelInitialized) { tab.marketplacePanelInitialized = true; tab.productInfoExpanded = true; }
       applyProductInfoExpandedForTab(true);
+      updateProductInfoSummaryBadge();
       card.hidden = true;
-      $('chatContextLabel').textContent = `${profile.title} · ${statusMessage}`;
+      setChatContextLabel(`${profile.title} · ${statusMessage}`, false);
       updateQuickActions();
       setSiteAssistantPlaceholderMessage(statusMessage);
       return;
@@ -1483,9 +1561,8 @@
     $('pageContextStatus').textContent = statusMessage;
     $('pageContextSummary').textContent = '只提取当前页的关键业务字段；不会转储整页文字，不会滚动、点击、调用平台接口或读取 Cookie、存储与密码。';
     $('pageContextReferences').innerHTML = '';
-    $('chatContextLabel').textContent = `${profile.title || '当前页面'} · 等待可读资料`;
-    const chip = $('contextChip');
-    if (chip) { chip.textContent = '当前页面'; chip.title = '等待当前页面可见资料'; }
+    setChatContextLabel(`${profile.title || '当前页面'} · 等待可读资料`, false);
+    setContextChipState('当前页面', { title: '等待当前页面可见资料', active: false });
     updateQuickActions();
     setSiteAssistantPlaceholderMessage(statusMessage);
   }
@@ -1498,7 +1575,7 @@
     const context = view.context;
     if (view.profile.pageType === 'product' && isCrossBorderPlatform({ id: view.profile.site })) {
       card.hidden = true;
-      $('chatContextLabel').textContent = `${context.structuredTitle || view.profile.title} · 已读取可见资料`;
+      setChatContextLabel(`${context.structuredTitle || view.profile.title} · 已读取可见资料`, true);
       updateContextChip();
       updateQuickActions();
       replaceSiteAssistantPlaceholder(view);
@@ -1514,9 +1591,11 @@
     $('pageContextReferences').innerHTML = resources.length
       ? resources.map((entry) => `<span class="page-context-reference" title="仅引用当前可见${escapeHtml(entry.label || '资料')}">${escapeHtml(entry.token || entry.label || '当前页面')}</span>`).join('')
       : '<span class="page-context-reference">当前没有可引用的专用资料</span>';
-    $('chatContextLabel').textContent = `${visibleTitle} · 已读取可见资料`;
-    const chip = $('contextChip');
-    if (chip) { chip.textContent = resources[0]?.token || '当前页面'; chip.title = resources.map((entry) => entry.label || entry.token).join('、') || '当前页面可见资料'; }
+    setChatContextLabel(`${visibleTitle} · 已读取可见资料`, true);
+    setContextChipState(resources[0]?.token || '当前页面', {
+      title: resources.map((entry) => entry.label || entry.token).join('、') || '当前页面可见资料',
+      active: Boolean(resources.length),
+    });
     updateQuickActions();
     replaceSiteAssistantPlaceholder(view);
     return true;
@@ -1552,7 +1631,7 @@
     node.dataset.siteContextKey = key;
     node.dataset.copyText = String(preview.copyText || '');
     const resources = Array.isArray(preview.resources) ? preview.resources : [];
-    node.innerHTML = `<div class="message-avatar">小</div><div class="message-bubble"><div class="site-page-context-title">${escapeHtml(preview.title || '当前页面 · 实况')}</div><ul class="site-page-context-facts">${facts.map((entry) => `<li><b>${escapeHtml(entry.label || '资料')}：</b>${escapeHtml(entry.value || '')}</li>`).join('')}</ul>${resources.length ? `<div class="site-page-context-resources"><span>可引用：</span>${resources.map((entry) => `<span class="mention-chip" title="${escapeHtml(entry.label || '')}">${escapeHtml(entry.token || '')}</span>`).join('')}</div>` : ''}<div class="site-page-context-meta"><span>${escapeHtml(preview.note || '仅当前已渲染、可见的页面资料')}</span><button type="button" data-copy-site-context aria-label="复制当前页面资料" title="复制当前页面资料">⧉</button></div></div>`;
+    node.innerHTML = `<div class="message-avatar">小</div><div class="message-bubble"><div class="site-page-context-title">${escapeHtml(preview.title || '当前页面 · 实况')}</div><ul class="site-page-context-facts">${facts.map((entry) => `<li><b>${escapeHtml(entry.label || '资料')}：</b>${escapeHtml(entry.value || '')}</li>`).join('')}</ul>${resources.length ? `<div class="site-page-context-resources"><span>可引用：</span>${resources.map((entry) => `<span class="mention-chip" title="${escapeHtml(entry.label || '')}">${escapeHtml(entry.token || '')}</span>`).join('')}</div>` : ''}<div class="site-page-context-meta"><span>${escapeHtml(preview.note || '仅当前已渲染、可见的页面资料')}</span><button type="button" data-copy-site-context aria-label="复制当前页面资料" title="复制当前页面资料">${commerceIcon('Copy')}</button></div></div>`;
     box.appendChild(node);
     scrollChatToBottom(box);
     return true;
@@ -1771,7 +1850,7 @@
     const grid = $('productQuickGrid') || document.querySelector('.quick-grid:not(.site-quick-grid)');
     const siteGrid = $('siteQuickGrid');
     if (grid && !grid.querySelector('[data-page-module]')) {
-      grid.insertAdjacentHTML('beforeend', '<button type="button" hidden data-page-module="market"><span>⌁</span>寻找市场机会 <b>›</b></button><button type="button" hidden data-page-module="priceSales"><span>⌗</span>分析价格带和销量分布 <b>›</b></button><button type="button" hidden data-page-module="titleTerms"><span>≋</span>总结标题高频词 <b>›</b></button><button type="button" hidden data-page-module="competitors"><span>◇</span>找出高销量低价竞品 <b>›</b></button>');
+      grid.insertAdjacentHTML('beforeend', `<button type="button" hidden data-page-module="market"><span>${commerceIcon('TrendingUp')}</span><em>寻找市场机会</em><b>›</b></button><button type="button" hidden data-page-module="priceSales"><span>${commerceIcon('Tag')}</span><em>分析价格带和销量分布</em><b>›</b></button><button type="button" hidden data-page-module="titleTerms"><span>${commerceIcon('Type')}</span><em>总结标题高频词</em><b>›</b></button><button type="button" hidden data-page-module="competitors"><span>${commerceIcon('Scale')}</span><em>找出高销量低价竞品</em><b>›</b></button>`);
     }
     const siteProfile = assistantProfileForTab();
     const siteView = activeSiteAssistantView();
@@ -1785,7 +1864,7 @@
       if (siteGrid) {
         const actions = Array.isArray(siteView?.actions) ? siteView.actions : [];
         siteGrid.hidden = !actions.length;
-        siteGrid.innerHTML = actions.map((entry) => `<button type="button" data-site-action="${escapeHtml(entry.id)}"><span>${commerceIcon('ChartLine')}</span>${escapeHtml(entry.label)} <b>›</b></button>`).join('');
+        siteGrid.innerHTML = actions.map((entry) => `<button type="button" data-site-action="${escapeHtml(entry.id)}"><span>${commerceIcon('ChartLine')}</span><em>${escapeHtml(entry.label)}</em><b>›</b></button>`).join('');
       }
       const heading = document.querySelector('.quick-heading strong');
       const caption = document.querySelector('.quick-caption');
@@ -1968,7 +2047,7 @@
     node.dataset.searchContextKey = key;
     node.dataset.copyText = textValue;
     const content = lines.map((line, index) => `<p class="${index === 0 ? 'search-page-greeting-main' : 'search-page-greeting-detail'}">${escapeHtml(line)}</p>`).join('');
-    node.innerHTML = `<div class="message-bubble"><div class="search-page-greeting-content">${content}</div><div class="search-page-greeting-meta"><span>小美 · ${escapeHtml(productIntroTime())}</span><button type="button" data-copy-search-context aria-label="复制分析摘要" title="复制分析摘要">⧉</button></div></div>`;
+    node.innerHTML = `<div class="message-bubble"><div class="search-page-greeting-content">${content}</div><div class="search-page-greeting-meta"><span>小美 · ${escapeHtml(productIntroTime())}</span><button type="button" data-copy-search-context aria-label="复制分析摘要" title="复制分析摘要">${commerceIcon('Copy')}</button></div></div>`;
     box.appendChild(node);
     state.pageContextShownKey = key;
     state.messages = state.messages.filter((item) => item?.kind !== 'search-page-context');
@@ -1978,8 +2057,8 @@
   }
   function showPageContext(context) {
     if (!context) return;
-    $('chatContextLabel').textContent = `已读取搜索页 · ${context.visibleCount || context.totalCount || 0} 个商品`;
-    $('contextChip').textContent = '搜索结果';
+    setChatContextLabel(`已读取搜索页 · ${context.visibleCount || context.totalCount || 0} 个商品`, true);
+    setContextChipState('搜索结果', { title: '当前搜索结果页', active: true });
     updateQuickActions();
     upsertSearchPageGreeting(context);
   }
@@ -2547,7 +2626,13 @@
       tab.siteAssistantStatus = '';
       tab.siteAssistantProfile = null;
       tab.marketplaceSectionState = {};
-      if (tab.id === state.activeTabId) clearActiveSiteAssistantContext();
+      if (tab.id === state.activeTabId) {
+        clearActiveSiteAssistantContext();
+        if (nextIsDetail && platform?.id === 'jd') {
+          $('pageContextCard').hidden = true;
+          $('productInfoCard').hidden = false;
+        }
+      }
     }
     if (tab.id === state.activeTabId && nextIsDetail) {
       const targetKey = productContextKey(tab.productUrl || tab.url);
@@ -3026,7 +3111,8 @@
     const id = String(item?.id || '');
     if (['reviews', 'questions'].includes(id)) {
       const total = String(item.totalCount ?? '').trim();
-      const sample = String(item.realResponseSampleCount ?? item.sampleCount ?? '').trim();
+      const sample = String(item.sampleCount ?? item.realResponseSampleCount ?? '').trim();
+      if (total === '0' && item.status === 'ready' && Number(sample) === 0) return id === 'questions' ? '暂无问答' : '暂无评价';
       if (total) return `总量 ${total} · 真实样本 ${sample || '0'}`;
       if (sample && sample !== '0') return `真实样本 ${sample}`;
       return '';
@@ -3081,22 +3167,76 @@
       state.selectedResourceIds = new Set();
     }
   }
+  function setChatContextLabel(message, linked = false) {
+    const label = $('chatContextLabel');
+    if (!label) return;
+    label.textContent = message;
+    label.classList.toggle('is-linked', Boolean(linked));
+  }
+  function setContextChipState(label, options = {}) {
+    const chip = $('contextChip');
+    if (!chip) return;
+    const labelNode = $('contextChipLabel');
+    if (labelNode) labelNode.textContent = label;
+    else chip.textContent = label;
+    if (options.title !== undefined) chip.title = options.title;
+    chip.classList.toggle('has-selection', Boolean(options.active));
+  }
+  function updateProductInfoSummaryBadge() {
+    const badge = $('productInfoSummaryBadge');
+    if (!badge) return;
+    const expanded = $('productInfoBody') && !$('productInfoBody').classList.contains('is-hidden');
+    const siteView = activeSiteAssistantView();
+    if (siteView?.profile?.pageType === 'product' && isCrossBorderPlatform({ id: siteView.profile.site })) {
+      const cards = $('resourceList')?.querySelectorAll('.resource-card') || [];
+      const readyCount = Array.from(cards).filter((card) => !card.classList.contains('is-deferred') && !card.classList.contains('is-missing') && !card.classList.contains('is-error') && !card.classList.contains('is-running')).length;
+      if (!cards.length) { badge.hidden = true; badge.innerHTML = ''; return; }
+      const title = $('productSummaryTitle')?.textContent?.trim() || '';
+      const shortTitle = !expanded && title && title !== '未读取商品' ? `<span class="summary-badge-title">${escapeHtml(title)}</span>` : '';
+      badge.innerHTML = `${shortTitle}<span class="summary-badge-count">${readyCount}/${cards.length} 就绪</span>`;
+      badge.hidden = false;
+      return;
+    }
+    const result = currentResult();
+    if (!result) { badge.hidden = true; badge.innerHTML = ''; return; }
+    const items = resourceItems(result);
+    const total = items.length;
+    const readyCount = items.filter((item) => Boolean(item.downloadable && resourceDownloadUrl(item))).length;
+    const selectedCount = state.selectedResourceIds.size;
+    const title = productDisplayTitle(result);
+    const parts = [];
+    if (!expanded && title) parts.push(`<span class="summary-badge-title">${escapeHtml(title)}</span>`);
+    if (total) parts.push(`<span class="summary-badge-count">${readyCount}/${total} 就绪</span>`);
+    if (selectedCount) parts.push(`<span class="summary-badge-selected">已选 ${selectedCount}</span>`);
+    badge.innerHTML = parts.join('');
+    badge.hidden = !parts.length;
+  }
   function updateContextChip() {
     const chip = $('contextChip'); if (!chip) return;
     const siteView = activeSiteAssistantView();
     if (isSiteAssistantTab()) {
       const profile = siteView?.profile || assistantProfileForTab();
       const resources = Array.isArray(siteView?.resources) ? siteView.resources : [];
-      chip.textContent = resources[0]?.token || '当前页面';
-      chip.title = resources.map((entry) => entry.label || entry.token).join('、') || `${profile?.title || '当前页面'}可见资料`;
+      setContextChipState(resources[0]?.token || '当前页面', {
+        title: resources.map((entry) => entry.label || entry.token).join('、') || `${profile?.title || '当前页面'}可见资料`,
+        active: Boolean(resources.length),
+      });
       return;
     }
     const selected = [...state.selectedResourceIds];
     if (!selected.length && isSearchCommerceUrl(activeProductUrl()) && state.pageContext) {
-      chip.textContent = '搜索结果'; chip.title = '当前搜索结果页'; return;
+      setContextChipState('搜索结果', { title: '当前搜索结果页', active: true });
+      return;
     }
-    chip.textContent = selected.length <= 1 && selected[0] === 'product' ? '当前商品' : selected.length ? `已选 ${selected.length} 项资源` : '未选择资源';
-    chip.title = selected.length ? selected.map((id) => resourceLabels[id] || id).join('、') : '点击 + 选择电脑文件';
+    const label = selected.length <= 1 && selected[0] === 'product'
+      ? '当前商品'
+      : selected.length
+        ? `已选 ${selected.length} 项`
+        : '引用资源';
+    setContextChipState(label, {
+      title: selected.length ? `已引用：${selected.map((id) => resourceLabels[id] || id).join('、')}（点击修改）` : '点击选择页面资源加入对话上下文',
+      active: Boolean(selected.length),
+    });
   }
   function chatAttachmentName(ref, index = 0) {
     const fallback = `附件${Number(index) + 1}`;
@@ -3298,20 +3438,28 @@
     }
     ensureResourceSelection(result);
     const items = resourceItems(result);
+    const jdProduct = isDetailCommerceUrl(activeProductUrl()) && platformForUrl(activeProductUrl())?.id === 'jd';
     const cards = items.map((item) => {
       const ready = Boolean(item.downloadable && resourceDownloadUrl(item));
       const selected = state.selectedResourceIds.has(item.id);
       const isDetailPreview = item.id === 'detail' && ready;
+      const isJdFeedback = jdProduct && ['reviews', 'questions'].includes(item.id);
+      const feedbackActions = isJdFeedback && ready
+        ? `<button class="resource-preview" type="button" data-preview-feedback aria-label="查看已采集${escapeHtml(item.title)}" title="查看已采集${escapeHtml(item.title)}">${commerceIcon('Eye')}</button><button class="resource-preview" type="button" data-recollect-feedback="${escapeHtml(item.id)}" aria-label="重新采集${escapeHtml(item.title)}" title="重新采集${escapeHtml(item.title)}">${commerceIcon('RefreshCw')}</button>`
+        : '';
+      const feedbackCount = isJdFeedback && ready
+        ? `已采集 ${item.sampleCount} 条${item.totalCount ? ` · 页面总量 ${item.totalCount}` : ''}`
+        : '';
       const previewAction = `<button class="resource-preview" type="button" data-preview-resource-id="${escapeHtml(item.id)}" aria-label="预览详情页长图" title="详情页长图已下载，点击预览">${commerceIcon('Eye')}</button>`;
        const downloadAction = `<a class="resource-download" href="${escapeHtml(resourceDownloadUrl(item))}" download aria-label="${escapeHtml(resourceDownloadLabel(item))}" title="${escapeHtml(resourceDownloadLabel(item))}">${commerceIcon('Download')}</a>`;
-       const action = ready ? `<span class="resource-actions">${selected ? '<span class="resource-selected" title="已选为对话上下文">✓</span>' : ''}${isDetailPreview ? previewAction : ''}${downloadAction}</span>` : selected ? '<span class="resource-actions"><span class="resource-selected" title="已选为对话上下文">✓</span></span>' : '<span class="resource-actions"><span class="resource-download is-disabled" title="当前没有可下载内容">⇩</span></span>';
+       const action = ready ? `<span class="resource-actions">${selected ? `<span class="resource-selected" title="已选为对话上下文">${commerceIcon('Check')}</span>` : ''}${isDetailPreview ? previewAction : ''}${feedbackActions}${downloadAction}</span>` : selected ? `<span class="resource-actions"><span class="resource-selected" title="已选为对话上下文">${commerceIcon('Check')}</span></span>` : `<span class="resource-actions"><span class="resource-download is-disabled" title="当前没有可下载内容">${commerceIcon('Download')}</span></span>`;
        const status = resourceStateClass(item);
        const pendingLabel = resourcePendingLabel(item);
        const clickableTitle = isDetailPreview ? '详情页长图已下载，点击预览' : ready ? `选择${item.title}作为对话上下文` : `${pendingLabel}：${item.title}`;
       const visibleAction = ready ? action : `<span class="resource-actions"><span class="resource-trigger" title="${escapeHtml(clickableTitle)}">${commerceIcon('Play')}</span></span>`;
       const sourceLabel = item.sourceStepIds?.length ? `来源 ${item.sourceStepIds.slice(0, 2).join('、')}` : item.source ? `来源 ${item.source}` : '';
       const pressed = item.id === 'detail' ? '' : `aria-pressed="${selected}"`;
-       return `<div class="resource-card ${item.id !== 'detail' && selected ? 'is-selected' : ''} ${status}"><button class="resource-card-main" type="button" data-resource-id="${escapeHtml(item.id)}" ${pressed} title="${escapeHtml(`${clickableTitle}${item.reason ? `；${item.reason}` : ''}`)}"><span class="resource-icon">${commerceIcon(resourceIcons[item.id])}</span><span class="resource-copy"><span class="resource-title">${escapeHtml(item.title)}</span><span class="resource-count">${escapeHtml(resourceCount(item) || (ready ? resourceStatusLabel(item) : pendingLabel))}</span>${sourceLabel ? `<span class="resource-audit-source">${escapeHtml(sourceLabel)}</span>` : ''}</span></button>${visibleAction}</div>`;
+       return `<div class="resource-card ${feedbackActions ? 'has-feedback-actions' : ''} ${item.id !== 'detail' && selected ? 'is-selected' : ''} ${status}"><button class="resource-card-main" type="button" data-resource-id="${escapeHtml(item.id)}" ${pressed} title="${escapeHtml(`${clickableTitle}${item.reason ? `；${item.reason}` : ''}`)}"><span class="resource-icon">${commerceIcon(resourceIcons[item.id])}</span><span class="resource-copy"><span class="resource-title">${escapeHtml(item.title)}</span><span class="resource-count">${escapeHtml(feedbackCount || resourceCount(item) || (ready ? resourceStatusLabel(item) : pendingLabel))}</span>${sourceLabel ? `<span class="resource-audit-source">${escapeHtml(sourceLabel)}</span>` : ''}</span></button>${visibleAction}</div>`;
     }).join('');
      const authNotice = resultNeedsAuth(result)
        ? '<div class="resource-auth-notice" role="status"><div><strong>当前商品页需要登录/验证</strong><span>已识别商品 ID，但平台没有返回可采集字段；完成官方登录/验证后会自动重试。</span></div><button type="button" data-resource-auth>打开登录/验证</button></div>'
@@ -3326,7 +3474,9 @@
         if (item) openDetailLongPreview(item);
       };
     });
-    renderResourcePicker(); updateContextChip();
+    q('[data-preview-feedback]', list).forEach((button) => { button.onclick = () => openReport('reviews'); });
+    q('[data-recollect-feedback]', list).forEach((button) => { button.onclick = () => requestResourceCollection(button.dataset.recollectFeedback); });
+    renderResourcePicker(); updateContextChip(); updateProductInfoSummaryBadge();
   }
   function resourceStatValue(result, id, fallback = '') {
     const item = resourceItems(result).find((entry) => entry.id === id);
@@ -3419,7 +3569,7 @@
     const metrics = result.metrics || {};
     const displayState = productResultDisplayState(result);
     const blocked = displayState.needsAuth;
-     const title = text(productDisplayTitle(result), blocked ? '待登录/验证后读取' : '商品信息待返回');
+    const title = text(productDisplayTitle(result), blocked ? '待登录/验证后读取' : '商品信息待返回');
     const price = text(product.priceRange || product.price || (product.minPrice && product.maxPrice ? `¥${product.minPrice} 到 ¥${product.maxPrice}` : ''), '').replace(/[～~]/g, ' 到 ');
     const sku = formatProductStat(resourceStatValue(result, 'sku_list', product.skuCount || result.sku?.totalCount || result.sku?.items?.length || result.sku?.specs?.length), false);
     const sales = formatProductStat(product.sales || product.salesCount || metrics.sales || metrics.salesSignal || '', true);
@@ -3449,10 +3599,18 @@
   }
   function renderProductSummary(result) {
     const summary = $('productSummary'); const image = $('productThumbImage'); const thumb = $('productThumb'); if (!summary || !image || !thumb) return;
-    $('productSummaryIdLabel').textContent = '商品ID'; $('productSummaryCategoryLabel').textContent = '类目'; $('copyProductId').hidden = false; $('copyProductCategory').hidden = false;
-    if (!result) { summary.hidden = true; image.removeAttribute('src'); thumb.classList.remove('has-image'); return; }
+    $('productSummaryIdLabel').textContent = '商品ID'; $('productSummaryCategoryLabel').textContent = '类目';
+    if (!result) { summary.hidden = true; image.removeAttribute('src'); thumb.classList.remove('has-image'); $('copyProductId').hidden = true; $('copyProductCategory').hidden = true; return; }
     const product = result.product || {}; const imageUrl = productSummaryImageUrl(result);
-     summary.hidden = false; const displayState = productResultDisplayState(result); const blocked = displayState.needsAuth; const title = text(productDisplayTitle(result), blocked ? '待登录/验证后读取' : '商品信息待返回'); const titleNode = $('productSummaryTitle'); titleNode.textContent = title; titleNode.title = title; $('productSummaryId').textContent = text(product.id || product.itemId || product.productId); $('productSummaryCategory').textContent = text(product.category || product.categoryPath);
+    summary.hidden = false; const displayState = productResultDisplayState(result); const blocked = displayState.needsAuth; const title = text(productDisplayTitle(result), blocked ? '待登录/验证后读取' : '商品信息待返回'); const titleNode = $('productSummaryTitle'); titleNode.textContent = title; titleNode.title = title;
+    const rawId = product.id || product.itemId || product.productId;
+    const idText = text(rawId);
+    const hasId = Boolean(idText && idText !== '未返回' && idText !== '页面未提供');
+    const idNode = $('productSummaryId'); idNode.textContent = idText; idNode.classList.toggle('is-empty', !hasId); $('copyProductId').hidden = !hasId;
+    const rawCat = product.category || product.categoryPath;
+    const catText = text(rawCat);
+    const hasCat = Boolean(catText && catText !== '未返回' && catText !== '页面未提供');
+    const catNode = $('productSummaryCategory'); catNode.textContent = catText; catNode.classList.toggle('is-empty', !hasCat); $('copyProductCategory').hidden = !hasCat;
     if (imageUrl) { image.src = imageUrl; thumb.classList.add('has-image'); image.onerror = () => { thumb.classList.remove('has-image'); image.removeAttribute('src'); }; } else { thumb.classList.remove('has-image'); image.removeAttribute('src'); }
   }
   function mentionedResourceIds(message, result = currentResult()) {
@@ -3473,13 +3631,14 @@
     const nextExpanded = Boolean(expanded);
     body.classList.toggle('is-hidden', !nextExpanded);
     toggle.setAttribute('aria-expanded', String(nextExpanded));
-    const indicator = toggle.querySelector('span:last-child');
+    const indicator = toggle.querySelector('.section-toggle-chevron') || toggle.querySelector(':scope > span:last-child');
     if (indicator) indicator.innerHTML = commerceIcon(nextExpanded ? 'ChevronDown' : 'ChevronRight');
     if (options.syncState !== false) state.productInfoExpanded = nextExpanded;
     if (options.remember !== false) {
       const tab = activeCommerceTab();
       if (tab?.type === 'commerce') tab.productInfoExpanded = nextExpanded;
     }
+    updateProductInfoSummaryBadge();
   }
   function verificationDownloadUrl(format) {
     return state.jobId ? `/api/commerce-analysis/jobs/${encodeURIComponent(state.jobId)}/verification.${format}` : '';
@@ -3490,7 +3649,7 @@
     content.classList.remove('is-marketplace');
     $('productInfoBody')?.classList.remove('is-marketplace');
     if (empty) empty.textContent = '打开商品页后会自动读取商品基础信息、主图、详情、SKU 和视频；评价和问大家按需采集。';
-    if (!result) { content.classList.remove('has-data'); if (empty) empty.style.display = ''; renderProductSummary(null); renderResources(null); const preference = productInfoPreferenceForTab(); setProductInfoExpanded(typeof preference === 'boolean' ? preference : false, { remember: false, syncState: typeof preference === 'boolean' }); if (!isSiteAssistantTab()) $('chatContextLabel').textContent = '未关联商品任务'; updateContextChip(); return; }
+    if (!result) { content.classList.remove('has-data'); if (empty) empty.style.display = ''; renderProductSummary(null); renderResources(null); const preference = productInfoPreferenceForTab(); setProductInfoExpanded(typeof preference === 'boolean' ? preference : false, { remember: false, syncState: typeof preference === 'boolean' }); if (!isSiteAssistantTab()) setChatContextLabel('未关联商品任务', false); updateContextChip(); updateProductInfoSummaryBadge(); return; }
     const product = result.product || {}; const quality = result.quality || result.analysis?.coverage || {}; const metrics = result.metrics || {};
     const price = product.priceRange || (product.price ? (String(product.price).startsWith('¥') ? product.price : `¥${product.price}`) : '');
     const parameterGroups = product.parameters || {};
@@ -3509,7 +3668,7 @@
     const blocked = displayState.needsAuth;
     const blockedSite = blocked ? commerceLoginTarget(resultSourceUrl(result), activeCommerceLoginTarget().site).label : '';
      $('previewTitle').textContent = text(productDisplayTitle(result), blocked ? '商品页需要登录/验证' : displayState.hasData ? '已读取商品页，可在右侧继续分析' : displayState.failedWithoutData ? '商品采集未返回可用字段' : '商品信息待返回'); $('previewDescription').textContent = text(product.description, blocked ? `完成${blockedSite}登录或验证后，系统会自动重试当前商品。` : displayState.hasData ? '商品数据已经绑定到商品研究上下文。' : '当前没有可展示的真实商品字段，请完成页面加载后重试。');
-    if (!isSiteAssistantTab()) $('chatContextLabel').textContent = state.jobId ? `已关联任务 ${state.jobId.slice(0, 8)}` : '已读取当前商品'; updateContextChip();
+    if (!isSiteAssistantTab()) setChatContextLabel(state.jobId ? `已关联任务 ${state.jobId.slice(0, 8)}` : '已读取当前商品', true); updateContextChip(); updateProductInfoSummaryBadge();
   }
   function renderModules(result = currentResult()) { const box = $('modulePills'); if (!box) return; const statuses = result?.moduleStatus || {}; box.innerHTML = moduleOrder.map((key) => { const item = statuses[key] || {}; const status = item.status || 'missing'; const label = moduleLabels[key]; const rawCount = item.totalCount ?? item.sampleCount; const count = rawCount !== null && rawCount !== undefined && String(rawCount).trim() ? ` ${rawCount}` : ''; return `<span class="module-pill ${status}"><i></i>${label}${count}</span>`; }).join(''); }
   function renderJob(job) {
@@ -3695,7 +3854,12 @@
           if (state.analysisRequestToken !== requestToken || (requestedKey && productContextKey(activeProductUrl()) !== requestedKey)) return null;
           state.result = imported; state.jobId = imported.jobId || '';
           renderJob({ id: state.jobId, status: imported.status, message: imported.message, result: imported });
-          toast(module ? `已采集${moduleLabels[module] || module}` : '已读取桌面商品页可见内容');
+          const feedbackStatus = platform?.id === 'jd' && ['reviews', 'questions'].includes(module)
+            ? snapshot.collection?.modules?.[module] || imported.moduleStatus?.[module] : null;
+          const questionsCollected = module === 'questions' && feedbackStatus?.sampleCount > 0;
+          if (!questionsCollected) {
+            toast(feedbackStatus?.reason || (module ? `已采集${moduleLabels[module] || module}` : '已读取桌面商品页可见内容'));
+          }
           return imported;
         }
         // 登录/验证是当前可见页面的确定性状态，不要再降级创建一条
@@ -3746,7 +3910,20 @@
   async function copyProductValue(elementId, label) { const value = $(elementId)?.textContent?.trim(); if (!value || value === '未返回' || value === '页面未提供') return toast(`当前没有可复制的${label}`); try { await navigator.clipboard.writeText(value); toast(`${label}已复制`); } catch { toast(`复制失败，请手动选择${label}`); } }
   async function copyProductId() { return copyProductValue('productSummaryId', $('productSummaryIdLabel')?.textContent || '商品ID'); }
   async function copyProductCategory() { return copyProductValue('productSummaryCategory', $('productSummaryCategoryLabel')?.textContent || '商品类目'); }
-  function toggleResourcePicker(force) { const popover = $('resourcePickerPopover'); if (!popover) return; const open = typeof force === 'boolean' ? force : popover.hidden; popover.hidden = !open; if (open) renderResourcePicker(); }
+  function toggleResourcePicker(force) {
+    const popover = $('resourcePickerPopover');
+    if (!popover) return;
+    const open = typeof force === 'boolean' ? force : popover.hidden;
+    if (open) {
+      toggleModelPicker(false);
+      toggleAssistantSkillPicker(false);
+      toggleChatHistory(false);
+      toggleConversationHistory(false);
+      renderResourcePicker();
+    }
+    popover.hidden = !open;
+    $('contextChip')?.setAttribute('aria-expanded', String(open));
+  }
   function assistantSkillId(skill) { return String(skill?.id || skill?.slug || '').trim(); }
   function assistantSkillName(skill) { return String(skill?.display_name || skill?.name || assistantSkillId(skill) || '未命名 Skill').trim(); }
   function assistantSkillDescription(skill) { return String(skill?.description || skill?.category_label || '可用于当前对话的本地 Skill').trim(); }
@@ -4015,6 +4192,7 @@
     const sitePage = isSiteAssistantTab(requestTab);
     const activeUrl = activeProductUrl();
     const requestKey = conversationContextKey(requestTab);
+    const requestStillActive = () => state.activeTabId === requestTabId && (!requestKey || activeConversationContextKey() === requestKey);
     const searchPage = isSearchCommerceUrl(activeUrl);
     if (merchantMode && (sitePage || searchPage || !state.jobId)) return toast('经营助手只能基于当前已完成的商品分析任务工作');
     let siteView = sitePage ? activeSiteAssistantView(requestTab) : null;
@@ -4042,6 +4220,25 @@
       return toast(switchedSearch ? '已切换搜索页，正在重新读取当前结果' : '已切换商品，正在自动读取基础数据');
     }
     if (currentKey) state.conversationProductKey = currentKey;
+    if (!sitePage && !merchantMode && isDetailCommerceUrl(activeUrl) && platformForUrl(activeUrl)?.id === 'jd') {
+      const requestedFeedback = ['reviews', 'questions'].filter((id) => message.includes(`@${resourceLabels[id]}`));
+      if (requestedFeedback.length) {
+        if (requestTab.feedbackCollectingForChat) return;
+        if (requestedFeedback.some((id) => !moduleReady(id))) {
+          requestTab.feedbackCollectingForChat = true;
+          try {
+            await ensureQuickAnalysisCollection(requestedFeedback);
+          } finally {
+            requestTab.feedbackCollectingForChat = false;
+          }
+          if (!requestStillActive() || (!raw && typedMessage !== input.value.trim())) return;
+        }
+        if (!requestedFeedback.some((id) => currentResult()?.[id]?.length)) {
+          const allEmpty = requestedFeedback.every((id) => moduleReady(id));
+          return toast(allEmpty ? '当前商品暂无所选评价或问答。' : '暂未读到所选评价或问答，可在商品资料卡中重试。');
+        }
+      }
+    }
     const availableResources = sitePage ? [] : resourceItems(currentResult()).filter((item) => item.downloadable);
     const availableIds = new Set(availableResources.map((item) => item.id));
     const explicitIds = sitePage ? [] : Array.isArray(options.resourceIds) ? options.resourceIds : [...state.selectedResourceIds];
@@ -4054,7 +4251,6 @@
     // 只有本次消息明确选了资源，才把商品任务交给后端；普通追问不应隐式引用整份快照。
     const requestJobId = merchantMode ? state.jobId : (selectedIds.length ? state.jobId : '');
     const pageContext = merchantMode ? {} : (sitePage ? (options.pageContext || siteView?.context || {}) : searchPage ? (options.pageContext || state.pageContext || {}) : {});
-    const requestStillActive = () => state.activeTabId === requestTabId && (!requestKey || activeConversationContextKey() === requestKey);
     const rememberBackgroundConversation = (payload) => {
       const conversation = payload?.conversation || {};
       const id = String(conversation.id || '').trim();
@@ -4133,7 +4329,7 @@
       const q = result.quality || result.analysis?.coverage || {};
       const auditRows = moduleOrder.map((key) => {
         const item = statuses[key] || {};
-        const sample = item.realResponseSampleCount ?? item.sampleCount ?? 0;
+        const sample = item.sampleCount ?? item.realResponseSampleCount ?? 0;
         return `<tr><td>${escapeHtml(moduleLabels[key] || key)}</td><td>${escapeHtml(resourceStatusLabel(item))}</td><td>总量 ${escapeHtml(text(item.totalCount, '未返回'))} · 真实样本 ${escapeHtml(text(sample, '0'))}</td><td>${escapeHtml((item.sourceStepIds || []).join('、') || '未记录')}</td></tr>`;
       }).join('');
       return `<div class="report-grid"><article class="report-card"><h3>采集状态</h3><div class="metric-big">${escapeHtml(text(result.status))}</div><p>${escapeHtml(text(result.message))}</p></article><article class="report-card"><h3>数据覆盖</h3><div class="metric-big">${q.coveragePercent != null ? `${q.coveragePercent}%` : '—'}</div><p>证据 ${q.evidenceCount || 0} 条 · 模块 ${q.moduleCount || 0} 个</p></article><article class="report-card"><h3>商品身份</h3><p><strong>${escapeHtml(text(product.title))}</strong><br>商品 ID：${escapeHtml(text(result.productId || collection.productId || product.id, '未返回'))}<br>规范化链接：${escapeHtml(text(result.normalizedUrl || collection.normalizedUrl, '未返回'))}<br>采集时间：${escapeHtml(text(result.collectedAt || collection.collectedAt || collection.receivedAt, '未返回'))}</p></article><article class="report-card"><h3>下一步建议</h3><ul class="report-list">${(result.analysis?.priorities || ['可继续在右侧商品研究追问']).slice(0, 8).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></article></div><article class="report-card report-audit-card"><h3>模块核验</h3><p>每条评价和问大家样本均保留对应证据 ID；来源步骤仅记录动作和计数，不保存 Cookie、Token 或原始响应。</p><table class="report-table"><thead><tr><th>模块</th><th>状态</th><th>计数</th><th>来源步骤</th></tr></thead><tbody>${auditRows}</tbody></table></article>`;
@@ -4168,6 +4364,7 @@
       const observed = Array.isArray(result[key]) ? result[key].length : 0;
       const realResponse = Number(status.realResponseSampleCount || 0);
       const statusName = String(status.status || '').trim().toLowerCase();
+      if (statusName === 'ready' && String(status.totalCount ?? '') === '0' && status.source === 'jd-feedback-response') return true;
       // 已有真实样本即可直接分析。不要因为状态是 captured/stopped，或因为
       // 页面总量大于本次样本而再次启动同一模块采集。
       return (observed > 0 || (Number.isFinite(realResponse) && realResponse > 0))
@@ -4185,18 +4382,19 @@
   }
   async function waitForQuickCollection(module, timeoutMs = 180000) {
     const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
+    const tabId = state.activeTabId;
+    const key = activeConversationContextKey();
+    const stillActive = () => state.activeTabId === tabId && activeConversationContextKey() === key;
+    while (Date.now() < deadline && stillActive()) {
       if (moduleReady(module)) return true;
-      if (!state.jobId) {
-        if (state.analysisStarting) {
-          await new Promise((resolve) => setTimeout(resolve, 400));
-          continue;
-        }
-        return false;
+      if (state.analysisStarting) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        continue;
       }
+      if (!state.jobId) return false;
       try {
         const job = await api(`/api/commerce-analysis/jobs/${encodeURIComponent(state.jobId)}`);
-        if (!renderJob(job)) return false;
+        if (!stillActive() || !renderJob(job)) return false;
         if (!['queued', 'running'].includes(job.status)) return moduleReady(module);
       } catch (error) {
         toast(`等待商品数据采集失败：${error.message}`);
@@ -4206,35 +4404,18 @@
     }
     return moduleReady(module);
   }
-  async function ensureQuickAnalysisCollection(module) {
-    if (module !== 'reviews') {
-      if (moduleReady(module)) return true;
-      const started = state.jobId ? await retryModule(module) : await startAnalysis(false, module);
-      if (!started && !state.jobId) return false;
-      if (moduleReady(module)) return true;
-      if (['queued', 'running'].includes(state.job?.status)) await waitForQuickCollection(module);
-      return moduleReady(module);
+  async function ensureQuickAnalysisCollection(modules) {
+    const tabId = state.activeTabId;
+    const key = activeConversationContextKey();
+    const collectionModuleFor = (items) => items.length === 2 ? REVIEW_QUESTIONS_COLLECTION_MODULE : items[0];
+    if (state.analysisStarting || ['queued', 'running'].includes(state.job?.status)) {
+      await waitForQuickCollection(collectionModuleFor(modules));
+      if (state.activeTabId !== tabId || activeConversationContextKey() !== key) return;
     }
-    const missingModules = ['reviews', 'questions'].filter((key) => !moduleReady(key));
-    if (!missingModules.length) return true;
-    // 只补采缺失模块。尤其是评价已经有样本、问大家尚未采集时，不能
-    // 再把“评价和问大家”作为组合任务提交，否则会重复点击并采集评价。
-    const collectionModule = missingModules.length === 1 ? missingModules[0] : REVIEW_QUESTIONS_COLLECTION_MODULE;
-    if (!state.jobId && state.analysisStarting) {
-      await waitForQuickCollection(collectionModule);
-      if (!['reviews', 'questions'].some((key) => !moduleReady(key))) return true;
-    }
-    if (state.jobId && ['queued', 'running'].includes(state.job?.status)) {
-      await waitForQuickCollection(collectionModule);
-      if (!['reviews', 'questions'].some((key) => !moduleReady(key))) return true;
-    }
-    const started = state.jobId
-      ? await retryModule(collectionModule)
-      : await startAnalysis(false, collectionModule);
-    if (!started && !state.jobId) return false;
-    if (!['reviews', 'questions'].some((key) => !moduleReady(key))) return true;
+    const collectionModule = collectionModuleFor(modules.filter((id) => !moduleReady(id)));
+    if (!collectionModule) return;
+    await startAnalysis(false, collectionModule);
     if (['queued', 'running'].includes(state.job?.status)) await waitForQuickCollection(collectionModule);
-    return moduleReady('reviews') && moduleReady('questions');
   }
   async function openMerchantResource(module) {
     const shell = shellApi();
@@ -4576,11 +4757,43 @@
     $('attachButton')?.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); $('chatFileInput')?.click(); });
     $('chatFileInput')?.addEventListener('change', (event) => { void uploadChatAttachments(event.target.files); event.target.value = ''; });
     $('chatInput')?.addEventListener('paste', handleChatPaste);
-    $('resourcePickerClose')?.addEventListener('click', () => toggleResourcePicker(false)); $('resourcePickerPopover')?.addEventListener('click', (event) => event.stopPropagation()); $('copyProductId')?.addEventListener('click', copyProductId); $('copyProductCategory')?.addEventListener('click', copyProductCategory); $('chatSend')?.addEventListener('click', () => sendChat()); $('chatInput')?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendChat(); } }); renderChatAttachments();
+    $('contextChip')?.addEventListener('click', (event) => { event.stopPropagation(); toggleResourcePicker(); });
+    $('resourcePickerClose')?.addEventListener('click', () => toggleResourcePicker(false)); $('resourcePickerPopover')?.addEventListener('click', (event) => event.stopPropagation()); $('copyProductId')?.addEventListener('click', copyProductId); $('copyProductCategory')?.addEventListener('click', copyProductCategory); $('chatSend')?.addEventListener('click', () => sendChat()); $('chatInput')?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendChat(); } }); $('chatInput')?.addEventListener('input', (event) => { const el = event.target; if (!el) return; if (!el.value) { el.style.height = ''; return; } el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 136)}px`; }); renderChatAttachments();
     $('modelPickerButton').onclick = (event) => { event.stopPropagation(); toggleModelPicker(); };
     $('modelPickerClose').onclick = () => toggleModelPicker(false);
     $('modelSettingsLink').onclick = () => { toggleModelPicker(false); postParent({ type: 'studio-switch-ui', page: 'api-settings' }); };
     $('modelPickerPopover').onclick = (event) => event.stopPropagation();
+    $('modelPickerSearch')?.addEventListener('input', (event) => {
+      state.modelQuery = event.target.value || '';
+      renderModelPicker();
+    });
+    $('modelPickerSearch')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (state.modelQuery) {
+          state.modelQuery = '';
+          event.target.value = '';
+          renderModelPicker();
+        } else {
+          toggleModelPicker(false);
+        }
+        return;
+      }
+      if (event.key === 'Enter') {
+        const first = $('modelModelList')?.querySelector('[data-chat-model]');
+        if (first) {
+          event.preventDefault();
+          selectChatModel(first.dataset.chatModel, first.dataset.chatProvider || '');
+        }
+      }
+    });
+    $('modelPickerSearchClear')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      state.modelQuery = '';
+      const searchInput = $('modelPickerSearch');
+      if (searchInput) { searchInput.value = ''; searchInput.focus(); }
+      renderModelPicker();
+    });
     updateAssistantSkillButton();
     $('assistantSkillPicker')?.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -4599,9 +4812,9 @@
     $('showAssistant')?.addEventListener('click', () => { state.assistantManualHidden = false; state.assistantOverride = true; setAssistantVisible(true); });
     syncProductAgentOrbBridge();
     setAssistantMode(state.assistantMode);
-    q('.quick-grid:not(.site-quick-grid) button').forEach((button) => { button.onclick = () => button.dataset.pageModule ? runSearchQuickAnalysis(button.dataset.pageModule) : quickAction(button.dataset.module); }); $('quickCard')?.addEventListener('click', (event) => { const button = event.target.closest('[data-page-module]'); if (button) runSearchQuickAnalysis(button.dataset.pageModule); }); document.querySelector('.quick-grid:not(.site-quick-grid)')?.addEventListener('click', (event) => { const button = event.target.closest('[data-page-module]'); if (button && !button.onclick) runSearchQuickAnalysis(button.dataset.pageModule); }); $('siteQuickGrid')?.addEventListener('click', (event) => { const button = event.target.closest('[data-site-action]'); if (button) void runSiteQuickAction(button.dataset.siteAction); }); $('refreshPageContext')?.addEventListener('click', () => { const tab = activeCommerceTab(); if (isSiteAssistantTab(tab)) void captureSiteAssistantContext({ tab, force: true }); else if (isSearchCommerceUrl(activeProductUrl())) void captureCurrentPageContext({ url: activeProductUrl(), force: true }); }); $('chatMessages').addEventListener('click', (event) => { const merchantAction = event.target.closest?.('[data-merchant-change-action]'); if (merchantAction) { event.preventDefault(); void handleMerchantChangeAction(merchantAction); return; } const suggestion = event.target.closest?.('[data-suggest]'); if (suggestion) { event.preventDefault(); prepareChatDraft(suggestion.dataset.suggest); return; } const copyButton = event.target.closest?.('[data-copy-search-context]'); if (copyButton) { event.preventDefault(); copySearchPageGreeting(copyButton); return; } const siteCopyButton = event.target.closest?.('[data-copy-site-context]'); if (siteCopyButton) { event.preventDefault(); void copySiteContextPreview(siteCopyButton); } });
+    q('.quick-grid:not(.site-quick-grid) button').forEach((button) => { button.onclick = () => button.dataset.pageModule ? runSearchQuickAnalysis(button.dataset.pageModule) : quickAction(button.dataset.module); }); $('quickCard')?.addEventListener('click', (event) => { const button = event.target.closest('[data-page-module]'); if (button) runSearchQuickAnalysis(button.dataset.pageModule); }); document.querySelector('.quick-grid:not(.site-quick-grid)')?.addEventListener('click', (event) => { const button = event.target.closest('[data-page-module]'); if (button && !button.onclick) runSearchQuickAnalysis(button.dataset.pageModule); }); $('siteQuickGrid')?.addEventListener('click', (event) => { const button = event.target.closest('[data-site-action]'); if (button) void runSiteQuickAction(button.dataset.siteAction); }); $('refreshPageContext')?.addEventListener('click', () => { const tab = activeCommerceTab(); if (isSiteAssistantTab(tab)) void captureSiteAssistantContext({ tab, force: true }); else if (isSearchCommerceUrl(activeProductUrl())) void captureCurrentPageContext({ url: activeProductUrl(), force: true }); }); $('chatMessages').addEventListener('click', (event) => { const openPicker = event.target.closest?.('[data-open-resource-picker]'); if (openPicker) { event.preventDefault(); event.stopPropagation(); toggleResourcePicker(true); return; } const quickMention = event.target.closest?.('[data-quick-mention]'); if (quickMention) { event.preventDefault(); const resourceId = quickMention.dataset.quickMention; if (resourceId) toggleResourceSelection(resourceId); return; } const merchantAction = event.target.closest?.('[data-merchant-change-action]'); if (merchantAction) { event.preventDefault(); void handleMerchantChangeAction(merchantAction); return; } const suggestion = event.target.closest?.('[data-suggest]'); if (suggestion) { event.preventDefault(); prepareChatDraft(suggestion.dataset.suggest); return; } const copyButton = event.target.closest?.('[data-copy-search-context]'); if (copyButton) { event.preventDefault(); copySearchPageGreeting(copyButton); return; } const siteCopyButton = event.target.closest?.('[data-copy-site-context]'); if (siteCopyButton) { event.preventDefault(); void copySiteContextPreview(siteCopyButton); } });
     $('chatMessages').addEventListener('click', openCommerceLinkInNewTab);
-    q('[data-toggle]').forEach((button) => button.onclick = () => { const target = $(button.dataset.toggle); if (!target) return; const expanded = target.classList.contains('is-hidden'); if (button.dataset.toggle === 'productInfoBody') setProductInfoExpanded(expanded); else { target.classList.toggle('is-hidden', !expanded); button.setAttribute('aria-expanded', String(expanded)); const indicator = button.querySelector('span:last-child'); if (indicator) indicator.innerHTML = commerceIcon(expanded ? 'ChevronDown' : 'ChevronRight'); } }); q('#reportTabs button').forEach((button) => button.onclick = () => { state.reportTab = button.dataset.reportTab; renderReport(); });
+    q('[data-toggle]').forEach((button) => button.onclick = () => { const target = $(button.dataset.toggle); if (!target) return; const expanded = target.classList.contains('is-hidden'); if (button.dataset.toggle === 'productInfoBody') setProductInfoExpanded(expanded); else { target.classList.toggle('is-hidden', !expanded); button.setAttribute('aria-expanded', String(expanded)); const indicator = button.querySelector('.section-toggle-chevron, .quick-fold-icon') || button.querySelector(':scope > span:last-child'); if (indicator) indicator.innerHTML = commerceIcon(expanded ? 'ChevronDown' : 'ChevronRight'); } }); q('#reportTabs button').forEach((button) => button.onclick = () => { state.reportTab = button.dataset.reportTab; renderReport(); });
     const openDesktop = () => showAnalysisDesktop(); q('[data-nav="desktop"]').forEach((button) => button.onclick = openDesktop);
     q('.rail-item').filter((button) => button.dataset.nav !== 'desktop').forEach((button) => button.onclick = () => { const nav = button.dataset.nav; if (nav === 'ai') { openGptConversation(); return; } showAnalysisDesktop(nav, nav); });
     $('desktopAppGrid')?.addEventListener('click', (event) => { const button = event.target.closest('[data-desktop-app]'); if (button) routeDesktopApp(button.dataset.desktopApp); });
@@ -4657,7 +4870,7 @@
     window.addEventListener('resize', () => positionAssistantSkillPicker());
     try { const channel = new BroadcastChannel('studio-api'); channel.onmessage = (event) => { if (event.data?.type === 'providers-changed') loadModelProviders(); }; } catch {}
     window.addEventListener('storage', (event) => { if (event.key === CHAT_CONVERSATION_TOUCH_KEY) handleSharedConversationTouch(event.newValue); });
-    document.addEventListener('click', (event) => { if (!event.target?.closest?.('#browserMenuPopover, #browserMenuButton')) closeBrowserMenu(); if (!event.target?.closest?.('#modelPickerPopover, #modelPickerButton')) toggleModelPicker(false); if (!event.target?.closest?.('#resourcePickerPopover')) toggleResourcePicker(false); if (!event.target?.closest?.('#chatHistoryPopover, #chatHistory')) toggleChatHistory(false); if (!event.target?.closest?.('#conversationHistoryPopover, #conversationHistoryButton')) toggleConversationHistory(false); if (!event.target?.closest?.('#assistantSkillPicker, #skillPicker')) toggleAssistantSkillPicker(false); });
+    document.addEventListener('click', (event) => { if (!event.target?.closest?.('#browserMenuPopover, #browserMenuButton')) closeBrowserMenu(); if (!event.target?.closest?.('#modelPickerPopover, #modelPickerButton')) toggleModelPicker(false); if (!event.target?.closest?.('#resourcePickerPopover, #contextChip')) toggleResourcePicker(false); if (!event.target?.closest?.('#chatHistoryPopover, #chatHistory')) toggleChatHistory(false); if (!event.target?.closest?.('#conversationHistoryPopover, #conversationHistoryButton')) toggleConversationHistory(false); if (!event.target?.closest?.('#assistantSkillPicker, #skillPicker')) toggleAssistantSkillPicker(false); });
     renderCommerceTabs(); updateBrowserTranslationButton(); updateQuickActions(); updateDesktopClock(); setInterval(updateDesktopClock, 30000); applyAssistantVisibility(activeCommerceTab()); if (analysisDesktopVisible()) { setRailActive('desktop'); syncProductViewVisibility(); } else syncProductViewVisibility(); loadModelProviders(); loadSharedConversation('', { silent: true, notify: false }); setTimeout(requestBoundsUpdate, 300);
   }
   wire(); window.lucide?.createIcons(); checkLogin(true); renderModules();

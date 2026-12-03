@@ -10206,11 +10206,14 @@ def save_generated_image_file(source_path, prefix="generated_", category="output
 # 不会改写用户在桌面、素材库或外部磁盘中的原始文件。
 AI_REFERENCE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024
 
-def _auto_compress_oversize_reference_image(content, original_name="", max_bytes=AI_REFERENCE_UPLOAD_MAX_BYTES):
+def _auto_compress_oversize_reference_image(
+    content, original_name="", max_bytes=AI_REFERENCE_UPLOAD_MAX_BYTES, *,
+    try_original_size=False, allow_resize=True, allow_lossy_reencode=False,
+):
     """将超限静态图片压成受控的上传副本。
 
-    透明 PNG/WebP 始终输出 PNG 以保留透明通道；普通 PNG 也保留为 PNG，避免
-    图文素材被 JPEG 有损压缩。非透明照片则输出高质量 JPEG。返回
+    自动上传保留 PNG 和透明通道，非透明照片输出高质量 JPEG。手动压缩可尝试
+    更多画质档位，并使用 WebP 保留透明通道。返回
     ``(result, reason)``，其中 result 为 None 表示不能安全地自动处理。
     """
     original_bytes = len(content or b"")
@@ -10241,11 +10244,13 @@ def _auto_compress_oversize_reference_image(content, original_name="", max_bytes
         return None, "图片无法被安全读取"
 
     try:
-        output_format = "PNG" if preserve_png else "JPEG"
-        output_extension = ".png" if output_format == "PNG" else ".jpg"
-        output_mime = "image/png" if output_format == "PNG" else "image/jpeg"
+        encodings = [("PNG", None)] if preserve_png else [("JPEG", quality) for quality in (92, 88, 84)]
+        if allow_lossy_reencode:
+            lossy_format = "WEBP" if has_alpha or source_format == "WEBP" else "JPEG"
+            encodings = [("PNG", None)] if source_format == "PNG" else []
+            encodings.extend((lossy_format, quality) for quality in (92, 85, 75, 60, 45, 30, 15, 5, 1))
         resample = getattr(Image, "Resampling", Image).LANCZOS
-        scale = 0.90
+        scale = 1.0 if try_original_size or not allow_resize else 0.90
 
         for _ in range(8):
             width = max(1, round(image.width * scale))
@@ -10253,22 +10258,25 @@ def _auto_compress_oversize_reference_image(content, original_name="", max_bytes
             working = image.resize((width, height), resample) if (width, height) != image.size else image.copy()
             try:
                 best_candidate = None
-                qualities = (92, 88, 84) if output_format == "JPEG" else (None,)
-                for quality in qualities:
+                for output_format, quality in encodings:
                     buffer = BytesIO()
                     save_kwargs = {"format": output_format, "optimize": True}
                     if icc_profile:
                         save_kwargs["icc_profile"] = icc_profile
                     if output_format == "JPEG":
                         working.save(buffer, quality=quality, progressive=True, **save_kwargs)
+                    elif output_format == "WEBP":
+                        if max(working.size) > 16383:
+                            continue
+                        working.save(buffer, quality=quality, method=4, **save_kwargs)
                     else:
                         working.save(buffer, compress_level=9, **save_kwargs)
                     candidate = buffer.getvalue()
                     if len(candidate) <= max_bytes:
                         return {
                             "content": candidate,
-                            "extension": output_extension,
-                            "content_type": output_mime,
+                            "extension": {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[output_format],
+                            "content_type": Image.MIME[output_format],
                             "original_bytes": original_bytes,
                             "uploaded_bytes": len(candidate),
                             "width": width,
@@ -10279,7 +10287,7 @@ def _auto_compress_oversize_reference_image(content, original_name="", max_bytes
             finally:
                 working.close()
 
-            if not best_candidate or scale <= 0.05:
+            if not allow_resize or not best_candidate or scale <= 0.05:
                 break
             ratio = math.sqrt(target_bytes / max(1, len(best_candidate)))
             factor = max(0.35, min(0.82, ratio * 0.94))
@@ -10300,7 +10308,10 @@ def _auto_compress_oversize_reference_image(content, original_name="", max_bytes
                 pass
 
     limit_mb = max_bytes / (1024 * 1024)
-    return None, f"自动压缩后仍无法降至 {limit_mb:.0f}MB 以内"
+    if allow_lossy_reencode and best_candidate:
+        minimum_kb = math.ceil(len(best_candidate) / 1000)
+        return None, f"保持当前像素尺寸时，已尝试的最小体积为 {minimum_kb} KB，请提高目标体积后重试"
+    return None, f"自动压缩后仍无法降至 {limit_mb:.2g} MiB 以内"
 
 def _compressed_reference_upload_name(filename, extension):
     base = os.path.splitext(os.path.basename(str(filename or "image")))[0].strip() or "image"
@@ -10314,6 +10325,82 @@ def _auto_compressed_reference_upload_meta(result, original_name=""):
         "width": int(result.get("width") or 0),
         "height": int(result.get("height") or 0),
     }
+
+
+API6789_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+API6789_MULTIPART_IMAGE_BUDGET = AI_REFERENCE_UPLOAD_MAX_BYTES - 64 * 1024
+# Base64 counts toward the inline request budget. Leave room for the prompt and JSON fields.
+API6789_INLINE_IMAGE_BUDGET = 19_000_000
+
+
+def _image_request_file_budget(sizes, file_limit, total_budget):
+    sizes = sorted(min(size, file_limit) for size in sizes)
+    for index, size in enumerate(sizes):
+        share = total_budget // (len(sizes) - index)
+        if size > share:
+            return share
+        total_budget -= size
+    return file_limit
+
+
+def _compress_6789_reference(content, filename, max_bytes, label, *, allow_resize=True):
+    result, reason = _auto_compress_oversize_reference_image(
+        content, filename, max_bytes, try_original_size=True, allow_resize=allow_resize,
+    )
+    if result is None:
+        action = "请将底图和蒙版缩小到相同尺寸。" if not allow_resize else "请换用体积更小的图片。"
+        raise HTTPException(413, detail=f"{label}自动压缩失败（{reason}）。{action}")
+    return _compressed_reference_upload_name(filename, result["extension"]), result["content"], result["content_type"]
+
+
+def prepare_6789_multipart_images(files):
+    sizes = []
+    for _, (_, source, _) in files:
+        if isinstance(source, bytes):
+            sizes.append(len(source))
+        else:
+            start = source.tell()
+            sizes.append(source.seek(0, os.SEEK_END) - start)
+            source.seek(start)
+    limit = _image_request_file_budget(sizes, API6789_IMAGE_MAX_BYTES, API6789_MULTIPART_IMAGE_BUDGET)
+    has_mask = any(field == "mask" for field, _ in files)
+    prepared = []
+    for index, ((field, image), size) in enumerate(zip(files, sizes), 1):
+        if size > limit:
+            filename, source, _ = image
+            keep_size = has_mask and (index == 1 or field == "mask")
+            content = source if isinstance(source, bytes) else source.read()
+            label = "蒙版" if field == "mask" else f"第 {index} 张参考图"
+            image = _compress_6789_reference(content, filename, limit, label, allow_resize=not keep_size)
+        prepared.append((field, image))
+    return prepared
+
+
+def prepare_6789_inline_images(images):
+    encoded_images = {}
+    for index, image in enumerate(images):
+        if isinstance(image, str) and image.startswith("data:image/"):
+            _, separator, encoded = image.partition(";base64,")
+            if separator and encoded:
+                encoded_images[index] = encoded
+    budget = API6789_INLINE_IMAGE_BUDGET
+    limit = _image_request_file_budget([len(encoded) for encoded in encoded_images.values()], budget, budget)
+    values = list(images)
+    for index, encoded in encoded_images.items():
+        if len(encoded) > limit:
+            label = f"第 {index + 1} 张参考图"
+            try:
+                content = base64.b64decode(encoded, validate=True)
+            except ValueError as exc:
+                raise HTTPException(400, detail=f"无法读取{label}，请重新导入图片。") from exc
+            _, compressed, mime = _compress_6789_reference(content, "reference", limit // 4 * 3, label)
+            values[index] = f"data:{mime};base64,{base64.b64encode(compressed).decode('ascii')}"
+    return values
+
+
+def reference_images_for_6789_gemini(refs):
+    values = prepare_6789_inline_images([reference_to_data_url(ref, max_size=1536) for ref in refs])
+    return [{**ref, "url": value} for ref, value in zip(refs, values)]
 
 def _image_size_metadata_from_bytes(content):
     """读取上传图片的显示尺寸，不解码整张图片。"""
@@ -10824,6 +10911,7 @@ def list_storage_files(kind: str = "generated", offset: int = 0, limit: int = 80
     }
 
 @app.get("/api/storage-files/{kind}/{rel_path:path}")
+@app.head("/api/storage-files/{kind}/{rel_path:path}", include_in_schema=False)
 async def get_storage_file(kind: str, rel_path: str, request: Request):
     _share_request_media_access(request, f"/api/storage-files/{kind}/{rel_path}")
     path = storage_file_path(kind, rel_path, allow_alias=True)
@@ -16967,9 +17055,9 @@ def _commerce_analysis_attach_contract(result: Dict[str, Any], job_id: str = "",
                 if module_meta.get("realResponseSampleCount") not in (None, "")
                 else module_meta.get("responseSampleCount")
             )
-            if real_sample_count <= 0 and sample_count and any(token in source_text for token in real_response_sources):
-                real_sample_count = sample_count
-            if real_sample_count <= 0 and sample_count and mode in {"browser", "electron"}:
+            if real_sample_count <= 0 and sample_count and not source_text.startswith("commerce-visible-jd-") and (
+                any(token in source_text for token in real_response_sources) or mode in {"browser", "electron"}
+            ):
                 real_sample_count = sample_count
         else:
             real_sample_count = 0
@@ -18150,6 +18238,24 @@ def _commerce_analysis_merge_module_retry(
         **(fresh.get("collection") if isinstance(fresh.get("collection"), dict) else {}),
         "moduleRetry": module,
     }
+    feedback_fields = {"reviews": "reviewStats", "questions": "questionStats"}
+    jd_host = (urllib.parse.urlparse(url).hostname or "").lower()
+    jd_feedback = any(jd_host == host or jd_host.endswith(f".{host}") for host in ("jd.com", "jd.hk", "yiyaojd.com"))
+    if jd_feedback and mode == "electron" and module in {*feedback_fields, COMMERCE_ANALYSIS_REVIEW_QUESTIONS_MODULE}:
+        previous_collection = previous["collection"] if isinstance(previous.get("collection"), dict) else {}
+        previous_modules = previous_collection.get("modules") or {}
+        merged_modules = {**previous_modules, **(merged["collection"].get("modules") or {})}
+        for feedback, stats_key in feedback_fields.items():
+            collected_this_time = module in {feedback, COMMERCE_ANALYSIS_REVIEW_QUESTIONS_MODULE}
+            old_samples = previous.get(feedback) or []
+            if collected_this_time and len(fresh.get(feedback) or []) >= len(old_samples):
+                continue
+            if old_samples:
+                merged[feedback] = old_samples
+                merged[stats_key] = previous.get(stats_key) or {}
+                if isinstance(previous_modules.get(feedback), dict):
+                    merged_modules[feedback] = previous_modules[feedback]
+        merged["collection"]["modules"] = merged_modules
     if module == "base":
         previous_modules = previous.get("collection", {}).get("modules") if isinstance(previous.get("collection"), dict) else {}
         fresh_modules = fresh.get("collection", {}).get("modules") if isinstance(fresh.get("collection"), dict) else {}
@@ -23708,7 +23814,10 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
     endpoint = gemini_endpoint_url(provider, model_name)
     parts = [{"text": prompt.strip()}]
     reference_part_count = 0
-    for ref in (reference_images or [])[:ONLINE_IMAGE_REFERENCE_MAX]:
+    request_refs = (reference_images or [])[:ONLINE_IMAGE_REFERENCE_MAX]
+    if request_refs and is_6789_provider(provider):
+        request_refs = await asyncio.to_thread(reference_images_for_6789_gemini, request_refs)
+    for ref in request_refs:
         part = gemini_reference_part(ref)
         if part:
             parts.append(part)
@@ -24579,7 +24688,7 @@ def soonstudio_fixed_output_resolution(model):
 
 
 def seedream_55_edit_file(ref, index):
-    max_bytes = 20 * 1024 * 1024
+    max_bytes = AI_REFERENCE_UPLOAD_MAX_BYTES
     address = ref["url"]
     try:
         path = output_file_from_url(address)
@@ -24589,12 +24698,12 @@ def seedream_55_edit_file(ref, index):
         elif address.startswith("data:image/"):
             encoded = address.partition(";base64,")[2]
             if len(encoded) > 4 * ((max_bytes + 2) // 3):
-                raise HTTPException(413, detail=f"第 {index} 张参考图超过 20 MiB，请缩小图片后重试。")
+                raise HTTPException(413, detail=f"第 {index} 张参考图超过本地处理上限，请缩小图片后重试。")
             content = base64.b64decode(encoded, validate=True)
         else:
             content, _ = fetch_remote_media_bytes(address, max_bytes=max_bytes) or (b"", "")
         if len(content) > max_bytes:
-            raise HTTPException(413, detail=f"第 {index} 张参考图超过 20 MiB，请缩小图片后重试。")
+            raise HTTPException(413, detail=f"第 {index} 张参考图超过本地处理上限，请缩小图片后重试。")
         with Image.open(BytesIO(content)) as image:
             format_name = image.format
             if format_name not in {"PNG", "JPEG", "WEBP"} or getattr(image, "is_animated", False):
@@ -24641,6 +24750,7 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
         return await generate_volcengine_provider_image(prompt, size, model, reference_images, provider)
     is_gpt2 = is_gpt_image_2_model(model)
     is_apimart = is_apimart_provider(provider)
+    api_6789 = is_6789_provider(provider)
     requested_soonstudio_resolution = ""
     if is_soonstudio_provider(provider):
         _, size_resolution = runninghub_inputs.size_hints(size, parse_size_pair(size), resolution_default="")
@@ -24703,6 +24813,8 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
         response = None
         edit_idempotency_key = ""
         async def post_openai_edits(edit_files=None, svg_author=""):
+            if edit_files and api_6789:
+                edit_files = await asyncio.to_thread(prepare_6789_multipart_images, edit_files)
             data = {"model": model, "prompt": prompt, "size": size}
             if quality and output_format != "gif":
                 data["quality"] = quality
@@ -24782,6 +24894,8 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
                 await responses_input_image_url(ref, require_public_url=require_public)
                 for ref in image_refs[:ONLINE_IMAGE_REFERENCE_MAX]
             ]
+            if api_6789 and urls:
+                urls = await asyncio.to_thread(prepare_6789_inline_images, urls)
             body = responses_images.image_request(
                 model, prompt, size, quality, background_options, urls, edit=bool(image_refs),
             )
@@ -24791,6 +24905,8 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
             references = [
                 reference_to_data_url(ref, max_size=1536) for ref in image_refs[:ONLINE_IMAGE_REFERENCE_MAX]
             ]
+            if api_6789 and references:
+                references = await asyncio.to_thread(prepare_6789_inline_images, references)
             body = gateway_images.json_proxy_payload(model, prompt, size, references)
             response = await client.post(gen_url, json=body, headers=api_headers(provider=provider, model=model))
         elif is_apimart:
@@ -25057,7 +25173,7 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
             response = await client.post(gen_url, json=body, headers=api_headers(provider=provider, model=model))
         elif (
             image_refs and not mask_refs and not image_refs[0].get("outpaint_canvas")
-            and image_request_mode == "openai" and model.lower() == "seedream-5.5" and is_6789_provider(provider)
+            and image_request_mode == "openai" and model.lower() == "seedream-5.5" and api_6789
         ):
             if len(image_refs) > 10:
                 raise HTTPException(400, detail="6789API 的 Seedream 5.5 最多支持 10 张参考图，请移除多余图片。")
@@ -25067,6 +25183,7 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
                 await asyncio.to_thread(seedream_55_edit_file, ref, index)
                 for index, ref in enumerate(image_refs, 1)
             ]
+            files = await asyncio.to_thread(prepare_6789_multipart_images, files)
             response = await client.post(
                 edit_url, data=fields, files=files, headers=api_headers(json_body=False, provider=provider, model=model),
             )
@@ -25215,6 +25332,8 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
                     raise terminal_error
                 print(f"图片编辑请求失败（{edit_failed_status}），改用 JSON 生图接口")
                 encoded = [reference_to_data_url(ref, max_size=1536) for ref in image_refs[:ONLINE_IMAGE_REFERENCE_MAX]]
+                if api_6789:
+                    encoded = await asyncio.to_thread(prepare_6789_inline_images, encoded)
                 generation = gateway_images.generation_payload(
                     model, prompt, size, quality=quality, background=background_options, references=encoded,
                 )
@@ -26443,6 +26562,7 @@ async def upload_ai_reference(
     project_id: str = Form(""),
     canvas_id: str = Form(""),
     folder: str = Form(""),
+    target_image_bytes: int | None = Form(None),
 ):
     # The optional scope is used by the upload-material view.  Validate it
     # before writing any file so a stale project/canvas selection cannot leave
@@ -26466,9 +26586,13 @@ async def upload_ai_reference(
             raise HTTPException(status_code=404, detail="所选上传文件夹不存在，请刷新后重试")
     uploaded = []
     max_upload_bytes = AI_REFERENCE_UPLOAD_MAX_BYTES
+    if target_image_bytes is not None and (len(files) != 1 or not 0 < target_image_bytes <= max_upload_bytes):
+        raise HTTPException(status_code=400, detail="请为一张图片输入有效的目标体积。")
     for file in files:
         content = await file.read()
         if not content:
+            if target_image_bytes is not None:
+                raise HTTPException(status_code=400, detail="图片文件为空，请重新导入图片。")
             continue
         content_type = (file.content_type or "").lower()
         kind, ext = _local_upload_kind_ext(file.filename or "", content_type)
@@ -26477,7 +26601,18 @@ async def upload_ai_reference(
             ext = ext or mimetypes.guess_extension(content_type) or ".bin"
         display_name = file.filename or ""
         auto_compressed = None
-        if len(content) > max_upload_bytes:
+        if target_image_bytes is not None:
+            if kind != "image":
+                raise HTTPException(status_code=400, detail="请使用静态图片进行压缩。")
+            if len(content) <= target_image_bytes:
+                raise HTTPException(status_code=400, detail="原文件已达到目标体积。请输入更小的目标体积。")
+            auto_compressed, reason = await asyncio.to_thread(
+                _auto_compress_oversize_reference_image, content, display_name, target_image_bytes,
+                allow_resize=False, allow_lossy_reencode=True,
+            )
+            if not auto_compressed:
+                raise HTTPException(status_code=422, detail=f"图片压缩失败。{reason}。")
+        elif len(content) > max_upload_bytes:
             if kind != "image":
                 raise HTTPException(status_code=413, detail=f"{file.filename or '文件'} 超过 50MB，无法上传")
             auto_compressed, reason = await asyncio.to_thread(
@@ -26488,10 +26623,15 @@ async def upload_ai_reference(
             )
             if not auto_compressed:
                 raise HTTPException(status_code=413, detail=f"{file.filename or '图片'} 超过 50MB，且无法自动生成压缩上传副本：{reason or '请先缩小图片'}")
+        if auto_compressed:
             content = auto_compressed["content"]
             ext = auto_compressed["extension"]
             content_type = auto_compressed["content_type"]
-            display_name = _compressed_reference_upload_name(display_name, ext)
+            if target_image_bytes is not None:
+                base = os.path.splitext(os.path.basename(display_name))[0] or "image"
+                display_name = f"{base}-压缩版{ext}"
+            else:
+                display_name = _compressed_reference_upload_name(display_name, ext)
         filename = f"ai_ref_{uuid.uuid4().hex[:12]}{ext}"
         rel_name = f"{folder}/{filename}".lstrip("/")
         path = media_write_path(rel_name, "input")

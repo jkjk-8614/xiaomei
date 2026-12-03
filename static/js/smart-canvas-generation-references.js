@@ -48,10 +48,11 @@
             for (const key of order) {
                 if (!position.has(key)) position.set(key, position.size);
             }
-            return refs.map(ref => ({
+            const sorted = refs.map(ref => ({
                 ref,
                 rank: position.get('ref|' + host.materialKey(ref)) ?? position.get(host.inputKey(ref)) ?? position.size
             })).sort((left, right) => left.rank - right.rank).map(item => item.ref);
+            return host.applyUpstreamOrder?.(node, sorted) ?? sorted;
         }
 
         const allowed = (node, items) => items.filter(item => item?.url && !host.blocked(node, item));

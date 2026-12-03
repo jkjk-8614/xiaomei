@@ -1427,6 +1427,7 @@ body.detail-long-preview-open { overflow: hidden; }
 .resource-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .resource-card { min-height: 46px; border-color: #d8e3ef; border-radius: 10px; }
 .resource-card-main { gap: 8px; padding: 8px 58px 8px 10px; }
+.resource-card.has-feedback-actions .resource-card-main { padding-right: 6px; }
 .resource-card .resource-icon { width: 22px; height: 22px; flex-basis: 22px; border-radius: 6px; font-size: 12px; }
 .resource-card .resource-copy { gap: 5px; }
 .resource-card .resource-title { color: #294561; font-size: 14px; font-weight: 650; }

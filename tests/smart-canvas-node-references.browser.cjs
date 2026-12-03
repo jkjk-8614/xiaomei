@@ -195,17 +195,18 @@ test('@ input images exclude the current generated result and preview at input t
         updateComposer();
     });
     await page.locator('#promptInput').fill('＠');
-    await page.locator('#mentionPicker.open').waitFor({state:'visible'});
-    const candidates = await page.evaluate(() => mentionPicker._items.map(item => item.url));
+    const options = page.locator('#mentionPicker.open .mention-option');
+    await options.first().waitFor();
+    const candidates = await options.evaluateAll(elements => elements.map(element => element.dataset.mentionUrl));
     assert.deepEqual(candidates, originalUrls);
-    await page.evaluate(() => insertMentionToken(mentionPicker._items[2]));
+    await options.nth(2).click();
     assert.ok(!(await page.locator('#promptInput').innerText()).includes('＠'), 'the full-width trigger is replaced by the image token');
     const token = page.locator('#promptInput .mention-image-token').last();
     await token.hover();
     await page.locator('.paint-input-ref-hover').waitFor({state:'visible'});
     const size = await page.locator('.paint-input-ref-hover img').evaluate(image => ({width:image.getBoundingClientRect().width,height:image.getBoundingClientRect().height}));
     assert.ok(size.width >= 400 && size.height >= 400, `@ preview matches the large input reference preview: ${JSON.stringify(size)}`);
-    await page.mouse.move(10, 10);
+    await page.mouse.move(page.viewportSize().width - 10, 10);
     await page.locator('.paint-input-ref-hover').waitFor({state:'hidden'});
     const submission = await page.evaluate(async () => {
         const target = nodes.find(node => node.id === 'target');
@@ -222,4 +223,173 @@ test('@ input images exclude the current generated result and preview at input t
     assert.match(submission.prompt, /图3：C/);
     assert.match(submission.prompt, /图3/);
     assert.ok(!submission.refs.includes('/fixture-images/generated.png'));
+});
+
+test('the mention picker supports keyboard selection, URL precedence and closing on draft change', {timeout:40000}, async t => {
+    const {page} = await fixture(t, 'smart-paint');
+    await page.addStyleTag({content:'#canvasNavPanel {display:none !important}'});
+    await page.route('**/api/asset-library', route => route.fulfill({json:{library:{
+        active_library_id:'fixture-library',
+        libraries:[{id:'fixture-library',name:'Fixture library',categories:[
+            {id:'first',name:'第一组',items:[{url:'/fixture-images/B.png',name:'普通素材'}]},
+            {id:'second',name:'第二组',items:[
+                {url:'/fixture-images/A.png',name:'重复素材'},
+                {url:'/fixture-images/C.png',name:'已登记素材',registrations:{
+                    fixture:{status:'Active',asset_uri:'asset://fixture/active'},
+                    pending:{status:'Pending',asset_uri:'asset://fixture/pending'},
+                }},
+            ]},
+        ]}],
+    }}}));
+    await page.route('**/api/asset-url-library', route => route.fulfill({json:{library:{
+        items:[{url:'/fixture-images/A.png',name:'URL 素材'}],
+    }}}));
+    await page.evaluate(async () => {
+        selectedId = 'target';
+        updateComposer();
+        await loadAssetLibrary();
+    });
+    const prompt = page.locator('#promptInput');
+    const menu = page.locator('#mentionPicker');
+    await prompt.fill('前缀@');
+    await menu.waitFor();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state:'hidden'});
+    assert.equal(await prompt.innerText(), '前缀@');
+
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('@');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.mentionSource), 'input');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.mentionSource), 'asset');
+    await page.keyboard.press('Enter');
+    await menu.locator('[data-mention-folder="second"]').focus();
+    await page.keyboard.press('Enter');
+    const options = menu.locator('.mention-option');
+    assert.deepEqual(await options.allTextContents(), ['URL 素材', '已登记素材']);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.mentionFolder), 'second');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => collectPromptParts().find(part => part.type === 'image').asset_uris),
+        {fixture:'asset://fixture/active'});
+    assert.equal(await page.evaluate(() => promptPlainText()), '前缀@已登记素材');
+    await menu.waitFor({state:'hidden'});
+
+    await prompt.fill('@');
+    await menu.waitFor();
+    await page.evaluate(() => {
+        selectedId = 'downstream';
+        updateComposer();
+    });
+    await menu.waitFor({state:'hidden'});
+    assert.equal(await prompt.locator('.mention-image-token').count(), 0);
+    assert.equal(await page.evaluate(() => nodes.find(node => node.id === 'target').promptDraftText), '@');
+});
+
+test('composer undo and redo preserve typed text and plain-text paste', {timeout:40000}, async t => {
+    const {page, stored} = await fixture(t, 'smart-paint');
+    await page.evaluate(() => {
+        selectedId = 'target';
+        updateComposer();
+    });
+    const prompt = page.locator('#promptInput');
+    await prompt.focus();
+    const original = '保留原图';
+    const pasted = '第一行\n\n<第二行>';
+    const text = () => page.evaluate(() => promptPlainText());
+    await page.keyboard.insertText(original);
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(), '');
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await text(), original);
+
+    await page.keyboard.press('Control+a');
+    await prompt.evaluate((editor, value) => {
+        const clipboard = new DataTransfer();
+        clipboard.setData('text/plain', value.replace(/\n/g, '\r\n'));
+        clipboard.setData('text/html', '<b>剪贴板格式</b>');
+        editor.dispatchEvent(new ClipboardEvent('paste', {clipboardData:clipboard, bubbles:true, cancelable:true}));
+    }, pasted);
+    assert.equal(await text(), pasted);
+    assert.equal(await prompt.locator('*').count(), 0);
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(), original);
+    await page.evaluate(() => saveCanvas());
+    assert.equal(stored().nodes.find(node => node.id === 'target').promptDraftText, original);
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await text(), pasted);
+    await page.evaluate(() => saveCanvas());
+    assert.equal(stored().nodes.find(node => node.id === 'target').promptDraftText, pasted);
+});
+
+test('an asset mention replaces its trigger, persists its platform URI and supports undo', {timeout:40000}, async t => {
+    const {page, stored} = await fixture(t, 'smart-paint');
+    await page.addStyleTag({content:'#canvasNavPanel {display:none !important}'});
+    await page.route('**/api/asset-library', route => route.fulfill({json:{library:{
+        active_library_id:'fixture-library',
+        libraries:[{id:'fixture-library',name:'Fixture library',categories:[{
+            id:'samples',name:'Samples',type:'image',items:[{
+                url:'/fixture-images/A.png',name:'样图 & <A>',kind:'image',
+                registrations:{fixture:{status:'Active',asset_uri:'asset://fixture/sample'}}
+            }]
+        }]}]
+    }}}));
+    await page.evaluate(async () => {
+        selectedId = 'target';
+        updateComposer();
+        await loadAssetLibrary();
+    });
+    const prompt = page.locator('#promptInput');
+    await prompt.fill('请用＠继续@尾');
+    await page.evaluate(() => {
+        window.getSelection().collapse(promptInput.firstChild, '请用＠'.length);
+        promptInput.dispatchEvent(new Event('input', {bubbles:true}));
+    });
+    const picker = page.locator('#mentionPicker.open');
+    await picker.locator('[data-mention-source="asset"]').click();
+    await picker.locator('.mention-option').getByText('样图 & <A>', {exact:true}).click();
+    assert.equal(await page.evaluate(() => promptPlainText()), '请用@样图 & <A> 继续@尾');
+    assert.equal(await page.evaluate(() => nodes.find(node => node.id === 'target').promptDraftText), '请用@样图 & <A> 继续@尾');
+    await page.keyboard.press('Control+z');
+    assert.equal(await page.evaluate(() => promptPlainText()), '请用＠继续@尾');
+    assert.equal(await prompt.locator('.mention-image-token').count(), 0);
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await page.evaluate(() => promptPlainText()), '请用@样图 & <A> 继续@尾');
+    await page.evaluate(() => saveCanvas());
+    assert.match(stored().nodes.find(node => node.id === 'target').promptDraftHtml, /asset:\/\/fixture\/sample/);
+    await page.reload();
+    await page.waitForFunction(() => nodes.some(node => node.id === 'target'));
+    await page.evaluate(() => {
+        selectedId = 'target';
+        updateComposer();
+    });
+    assert.deepEqual(await page.evaluate(() => collectPromptParts().find(part => part.type === 'image').asset_uris),
+        {fixture:'asset://fixture/sample'});
+    await page.evaluate(() => {
+        promptInput.focus();
+        const token = promptInput.querySelector('.mention-image-token');
+        window.getSelection().collapse(token.lastElementChild.firstChild, 0);
+    });
+    await page.keyboard.press('Delete');
+    assert.equal(await prompt.locator('.mention-image-token').count(), 0);
+    assert.equal(await page.evaluate(() => promptPlainText()), '请用 继续@尾');
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await page.evaluate(() => collectPromptParts().find(part => part.type === 'image').asset_uris),
+        {fixture:'asset://fixture/sample'});
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await page.evaluate(() => promptPlainText()), '请用 继续@尾');
+    await prompt.evaluate(editor => {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const clipboard = new DataTransfer();
+        clipboard.setData('text/plain', '第一行\r\n<第二行>');
+        editor.dispatchEvent(new ClipboardEvent('paste', {clipboardData:clipboard, bubbles:true, cancelable:true}));
+    });
+    assert.equal(await page.evaluate(() => promptPlainText()), '第一行\n<第二行>');
+    assert.equal(await prompt.locator('*').count(), 0);
 });

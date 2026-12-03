@@ -2754,8 +2754,13 @@ html[data-studio-skin] body .shell .composer.comfy-run-only > .composer-card > .
         outline: 2px solid var(--colorStrokeFocus2) !important;
         outline-offset: 2px !important;
     }
-    :is(.canvas-agent-skill-quick-search, .canvas-agent-skill-search) input:focus-visible {
+    :is(.canvas-agent-skill-quick-search, .canvas-agent-skill-search) input:focus-visible,
+    .compress-input-group :is(input, select):focus-visible {
         outline: none !important;
+    }
+    .compress-input-group :is(input, select) {
+        background-color: transparent !important;
+        border-color: transparent !important;
     }
     input:not([type="range"]):not([type="color"]):not([type="checkbox"]):not([type="radio"]), select, textarea {
         background-color: var(--colorNeutralBackground1) !important;

@@ -118,6 +118,7 @@ function collectCommerceProductState() {
     return '';
   };
   const bodyText = tidy(document.body?.innerText || '', 30000);
+  const isJd = /(?:^|\.)(?:jd\.com|jd\.hk|yiyaojd\.com)$/i.test(location.hostname);
   const stateTitle = stateValueBuckets.title.map(normalizeTitle).find(isUsableTitle) || '';
   const metadataTitle = normalizeTitle(
     document.querySelector('meta[property="og:title"]')?.getAttribute?.('content')
@@ -125,16 +126,26 @@ function collectCommerceProductState() {
       || '',
   );
   const documentTitle = normalizeTitle(document.title || '');
-  const title = [
+  const title = (isJd ? [
+    firstTitleText(['.sku-name', '[class*="sku-name"]', '.itemInfo-wrap h1', '.page-content-right h1']),
+    documentTitle.replace(/\s*【行情\s*报价\s*价格\s*评测】\s*$/, ''),
+    metadataTitle,
+    tidy(globalThis.pageConfig?.product?.name),
+  ] : [
     stateTitle,
     isUsableTitle(metadataTitle) ? metadataTitle : '',
     firstTitleText(['.sku-name', '[class*="sku-name"]', '[class*="itemInfo-wrap"] [class*="name"]', 'h1', '[class*="item-title"]', '[class*="itemTitle"]', '[class*="product-title"]', '[class*="productTitle"]', '[class*="goods-title"]', '[class*="goodsTitle"]']),
     isUsableTitle(documentTitle) ? documentTitle : '',
     firstTitleText(['[class*="title"]', '[class*="Title"]']),
-  ].find(isUsableTitle) || '';
-  const priceText = firstText(['meta[property="product:price:amount"]', '.p-price', '[class*="price"]', '[class*="Price"]']);
-  const priceMatch = `${priceText} ${bodyText}`.match(/(?:¥|￥|RMB|价格)[ \t]*([0-9]+(?:[.][0-9]{1,2})?)/i);
-  const price = priceMatch ? priceMatch[1] : '';
+  ]).find((value) => isUsableTitle(value) && (!isJd || !/^[￥¥]?\s*[\d.]+\s*[x×]\s*\d+\s*期$/i.test(value))) || '';
+  const priceText = isJd
+    ? firstText(['.summary-price-wrap .price', '#summary-price .p-price', '.p-price'])
+    : firstText(['meta[property="product:price:amount"]', '.p-price', '[class*="price"]', '[class*="Price"]']);
+  const pricePattern = /(?:¥|￥|RMB|价格)[ \t]*([0-9]+(?:[.][0-9]{1,2})?)/i;
+  const price = isJd
+    ? priceText.match(/^[￥¥]?\s*(\d+(?:\.\d{1,2})?)/)?.[1]
+      || bodyText.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)\s*到手价/)?.[1] || ''
+    : `${priceText} ${bodyText}`.match(pricePattern)?.[1] || '';
   const numberAfter = (pattern) => { const match = bodyText.match(pattern); return match ? tidy(match[1], 80) : ''; };
   const reviewCount = numberAfter(/(?:累计评价|买家评价|评价)[ \t]*[(（]?([0-9.万千kK+]+)[)）]?/i);
   const questionCount = numberAfter(/(?:问大家|买家问答|商品问答)[ \t]*[(（]?([0-9.万千kK+]+)[)）]?/i);
@@ -220,6 +231,55 @@ function collectCommerceProductState() {
 
 function collectCommerceProductCaptureScript() { return `(${collectCommerceProductState.toString()})()`; }
 
+function collectJdFeedback(module) {
+  const visible = (node) => Boolean(node?.getClientRects().length && getComputedStyle(node).visibility === 'visible');
+  const tidy = (value, limit = 1800) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit);
+  const read = (root, selector, limit) => {
+    const node = root?.querySelector(selector);
+    return visible(node) ? tidy(node.getAttribute('title') || node.innerText, limit) : '';
+  };
+  const nodes = (root, selector) => [...root?.querySelectorAll(selector) || []].filter(visible);
+  if (module === 'reviews') {
+    const preview = document.getElementById('comment-root');
+    const drawer = document.getElementById('rateList');
+    const samples = [...nodes(drawer, '.jdc-pc-rate-card'), ...nodes(preview, '.list > .item')].flatMap((card) => {
+      const content = read(card, '.jdc-pc-rate-card-main-desc, .info');
+      if (!content) return [];
+      const images = nodes(card, '.imgs .img, .jdc-pc-rate-card-images img').map((image) => {
+        const url = image.currentSrc || image.src;
+        return /^https?:/i.test(url) ? url : '';
+      }).filter(Boolean).slice(0, 12);
+      return [{
+        content, text: content, images,
+        author: read(card, '.jdc-pc-rate-card-nick, .nickname', 120),
+        date: read(card, '.jdc-pc-rate-card-info-left .date', 80),
+        source: 'commerce-visible-jd-reviews',
+      }];
+    });
+    const totalCount = read(preview, '#comment-title', 80).match(/买家评价\s*[（(]?\s*([\d.万千kK+]+)/)?.[1] || '';
+    return { samples, totalCount, empty: totalCount === '0' || (visible(preview) && /暂无评价/.test(preview.innerText)) };
+  }
+  const preview = document.getElementById('answers-root');
+  const drawer = document.getElementById('qaList');
+  const samples = [...nodes(drawer, '[class*="_qaItem_"]'), ...nodes(preview, '.list > .item')].flatMap((card) => {
+    const drawerQuestion = card.querySelector('[class*="_questionInfoContent_"]');
+    const question = visible(drawerQuestion)
+      ? tidy([...drawerQuestion.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(''), 1200)
+      : read(card, '.problem .text', 1200);
+    if (!question) return [];
+    const answers = [...new Set(nodes(card, '.reslut .visible .text, .jdc-pc-answer-card-main-desc')
+      .map((node) => tidy(node.getAttribute('title') || node.innerText)).filter(Boolean))];
+    return [{ question, text: question, answers, answer: answers.join('\n'), source: 'commerce-visible-jd-questions' }];
+  });
+  const empty = !samples.length && visible(preview)
+    && (/暂无问答/.test(preview.innerText) || read(preview, '.extra', 30) === '我要提问');
+  return { samples, totalCount: empty ? '0' : '', empty };
+}
+
+function collectJdFeedbackScript(module) {
+  return `(${collectJdFeedback.toString()})(${JSON.stringify(module)})`;
+}
+
 function collectCommerceDetailRevealScript() {
   return `(() => {
     const tidy = (value, limit = 30000) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, limit);
@@ -246,4 +306,4 @@ function collectCommerceVideoRevealScript() {
   })()`;
 }
 
-module.exports = { collectCommerceProductCaptureScript, collectCommerceDetailRevealScript, collectCommerceProductState, collectCommerceVideoRevealScript, enrichCommerceProductCategory, filterCommerceMainImages, imageUrl, normalizeCommerceCategory };
+module.exports = { collectCommerceProductCaptureScript, collectCommerceDetailRevealScript, collectCommerceProductState, collectCommerceVideoRevealScript, collectJdFeedbackScript, enrichCommerceProductCategory, filterCommerceMainImages, imageUrl, normalizeCommerceCategory };

@@ -106,19 +106,15 @@
             return range?.getClientRects()[0] || range?.getBoundingClientRect() || null;
         }
 
-        const notify = () => editor.dispatchEvent(new root.Event('input', { bubbles: true }));
+        // Browser editing commands keep these changes in the same undo history as typing.
         function insertText(value) {
             const text = String(value ?? '').replace(/\r\n?/g, '\n');
-            if (!text) return;
+            if (!text || editor.dataset.promptLocked === '1') return;
+            const plain = document.createElement('div');
+            plain.textContent = text;
             editor.focus();
-            const range = liveRange() || endRange();
-            const node = document.createTextNode(text);
-            range.deleteContents();
-            range.insertNode(node);
-            range.setStartAfter(node);
-            range.collapse(true);
-            select(range);
-            notify();
+            select(liveRange() || endRange());
+            document.execCommand('insertHTML', false, plain.innerHTML);
         }
 
         function createToken(item) {
@@ -152,22 +148,16 @@
         }
 
         function insertReference(item) {
-            if (!item?.url) return;
+            if (!item?.url || editor.dataset.promptLocked === '1') return;
             const remembered = rememberedRange();
             editor.focus();
             const range = remembered || liveRange() || endRange();
             includeTrigger(range);
             const token = createToken(item);
-            const space = document.createTextNode(' ');
-            const fragment = document.createDocumentFragment();
-            fragment.append(token, space);
-            range.deleteContents();
-            range.insertNode(fragment);
-            range.setStartAfter(space);
-            range.collapse(true);
             select(range);
-            host.bindMedia(token);
-            notify();
+            if (document.execCommand('insertHTML', false, token.outerHTML + ' ')) {
+                host.bindMedia(editor);
+            }
         }
 
         function tokenAt(node) {
@@ -194,9 +184,8 @@
                 const range = document.createRange();
                 range.setStartBefore(token);
                 range.setEndAfter(token);
-                range.deleteContents();
                 select(range);
-                notify();
+                document.execCommand('delete');
                 return true;
             }
             if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

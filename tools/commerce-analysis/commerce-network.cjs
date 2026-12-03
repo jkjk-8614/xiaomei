@@ -5,16 +5,37 @@
 // 将平台返回的可读字段整理成分析台使用的最小数据结构。
 
 const ENDPOINT_PATTERNS = Object.freeze({
-  reviews: /(?:^|[/?])mtop\.taobao\.rate\.detaillist\.get(?:[/?]|$)|club\.jd\.com\/comment\/productPageComments|api\.m\.jd\.com\/.*(?:productPageComments|getCommentListWithCard|pc_club_productPageComments)/i,
+  reviews: /(?:^|[/?])mtop\.taobao\.rate\.detaillist\.get(?:[/?]|$)|club\.jd\.com\/comment\/productPageComments|api\.m\.jd\.com\/.*(?:productPageComments|getCommentListWithCard|pc_club_productPageComments|getLegoWareDetailComment)/i,
   // Taobao has used several WDJ/WDK/Wenda aliases for the same 问大家
   // module.  Keep the match limited to the question namespace so other mtop
   // calls are not treated as Q&A responses.
   questions: /(?:^|[/?])mtop\.taobao\.(?=[^/?#]*(?:wdj|wdk|wenda|question|questions|ask|answer|qna|qa))[^/?#]+(?:[/?#]|$)|api\.m\.jd\.com\/.*(?:getQuestionAnswerList|questionAnswer|pc_club_question)/i,
   detail: /(?:^|[/?])mtop\.taobao\.detail\.getdesc(?:[/?]|$)/i,
 });
+const JD_FEEDBACK_ACTION = /^https:\/\/(?:api\.m\.jd\.com|color\.jd\.hk|color\.yiyaojd\.com)\/client\.action(?:[?#]|$)/i;
 
-function classifyCommerceEndpoint(value) {
+function jdFeedbackRequest(url, postData) {
+  const query = new URL(url).searchParams;
+  const body = new URLSearchParams(postData);
+  return { functionId: query.get('functionId') || body.get('functionId') || '', body: query.get('body') || body.get('body') };
+}
+
+function jdReviewPageNumber(value, postData) {
   const url = String(value || '');
+  if (!JD_FEEDBACK_ACTION.test(url)) return 0;
+  const request = jdFeedbackRequest(url, postData);
+  if (!/^getCommentListPage$/i.test(request.functionId)) return 0;
+  const page = Number(parseCommerceResponse(request.body)?.pageNum);
+  return Number.isSafeInteger(page) && page > 0 ? page : 0;
+}
+
+function classifyCommerceEndpoint(value, postData = '') {
+  const url = String(value || '');
+  if (JD_FEEDBACK_ACTION.test(url)) {
+    const { functionId } = jdFeedbackRequest(url, postData);
+    if (/^(?:getCommentListPage|getLegoWareDetailComment|getFoldCommentList)$/i.test(functionId)) return 'reviews';
+    if (/^getQAList$/i.test(functionId)) return 'questions';
+  }
   for (const [kind, pattern] of Object.entries(ENDPOINT_PATTERNS)) {
     if (pattern.test(url)) return kind;
   }
@@ -34,9 +55,13 @@ function parseCommerceResponse(raw) {
   try { return JSON.parse(text.slice(start, end + 1)); } catch { return null; }
 }
 
+function jdReviewList(node) {
+  return node?.floors?.find?.((floor) => floor?.mId === 'commentlist-list')?.data;
+}
+
 function findCommercePayload(value, kind = '') {
   const matches = {
-    reviews: (node) => Array.isArray(node?.rateList) || Array.isArray(node?.comments),
+    reviews: (node) => [node?.rateList, node?.comments, node?.commentInfoList, jdReviewList(node)].some(Array.isArray),
     questions: (node) => [
       'questionList', 'qaList', 'qnaList', 'askList', 'questionItems', 'questions',
     ].some((key) => Array.isArray(node?.[key])),
@@ -161,19 +186,23 @@ function parseCommerceNetworkRecords(records = {}, options = {}) {
 
   for (const record of listFor('reviews')) {
     const payload = findCommercePayload(record?.data, 'reviews');
-    const list = Array.isArray(payload.rateList) ? payload.rateList : (Array.isArray(payload.comments) ? payload.comments : []);
-    reviewTotal ||= tidy(firstPresent(payload, ['totalCount', 'rateCount', 'commentCountStr', 'commentCount', 'total', 'count', 'totalNum']), 80);
-    const next = asBoolean(payload.hasNext);
+    const jdList = jdReviewList(payload);
+    const list = (Array.isArray(jdList) ? jdList.map((row) => row?.commentInfo).filter(Boolean) : null)
+      || [payload.rateList, payload.comments, payload.commentInfoList?.map?.((row) => row?.commentInfo || row)].find(Array.isArray) || [];
+    reviewTotal ||= tidy(firstPresent(payload, ['totalCount', 'rateCount', 'commentCountStr', 'commentCount', 'total', 'count', 'totalNum', 'allCntStr']), 80);
+    const jdMaxPage = Number(payload.pageInfo?.data?.maxPage);
+    const next = record?.jdReviewPage && Array.isArray(jdList) && Number.isInteger(jdMaxPage) && jdMaxPage >= 0
+      ? jdList.length > 0 && record.jdReviewPage < jdMaxPage
+      : asBoolean(payload.hasNext);
     if (next !== null) reviewHasNext = next;
     for (const item of list) {
       if (!item || typeof item !== 'object' || reviews.length >= reviewLimit) break;
-      const content = tidy(firstPresent(item, ['feedback', 'rateContent', 'content', 'text']), 1800);
-      const id = tidy(firstPresent(item, ['id', 'rateId', 'guid']) || `${content}:${firstPresent(item, ['feedbackDate', 'gmtCreate', 'creationTime'])}`, 160);
+      const content = tidy(firstPresent(item, ['feedback', 'rateContent', 'content', 'text', 'commentData']), 1800);
+      const date = tidy(firstPresent(item, ['feedbackDate', 'creationTime', 'date', 'gmtCreate', 'commentDate']), 80);
+      const id = tidy(firstPresent(item, ['id', 'rateId', 'guid', 'commentId']) || `${content}:${date}`, 160);
       if (!content || !id || reviewIds.has(id)) continue;
       reviewIds.add(id);
-      const images = Array.isArray(item.feedPicPathList)
-        ? item.feedPicPathList
-        : (Array.isArray(item.images) ? item.images.map((img) => (typeof img === 'string' ? img : (img?.imgUrl || img?.url || ''))).filter(Boolean) : []);
+      const images = [item.feedPicPathList, item.images, item.pictureInfoList].find(Array.isArray) || [];
       const rawVideos = [
         ...(Array.isArray(item.feedVideoPathList) ? item.feedVideoPathList : []),
         ...(Array.isArray(item.videos) ? item.videos.map((vid) => (typeof vid === 'string' ? vid : (vid?.remark || vid?.mainUrl || vid?.url || ''))).filter(Boolean) : []),
@@ -183,10 +212,10 @@ function parseCommerceNetworkRecords(records = {}, options = {}) {
         id,
         content,
         text: content,
-        author: tidy(firstPresent(item, ['userNick', 'nickname', 'author', 'user']), 120),
-        date: tidy(firstPresent(item, ['feedbackDate', 'creationTime', 'date', 'gmtCreate']), 80),
-        rating: tidy(firstPresent(item, ['score', 'rating', 'rate']), 40),
-        images: [...new Set(images.map((value) => toAbsoluteUrl(value, baseUrl)).filter(Boolean))].slice(0, 12),
+        author: tidy(firstPresent(item, ['userNick', 'nickname', 'author', 'user', 'userNickName']), 120),
+        date,
+        rating: tidy(firstPresent(item, ['score', 'rating', 'rate', 'commentScore']), 40),
+        images: [...new Set(images.map((value) => toAbsoluteUrl(typeof value === 'string' ? value : value?.imgUrl || value?.url || value?.picURL, baseUrl)).filter(Boolean))].slice(0, 12),
         videos: [...new Set(rawVideos.map((value) => toAbsoluteUrl(value, baseUrl)).filter(Boolean))].slice(0, 4),
         source: 'commerce-rate-list',
       });
@@ -201,11 +230,11 @@ function parseCommerceNetworkRecords(records = {}, options = {}) {
       payload.questionItems, payload.questions,
     ].find(Array.isArray) || [];
     questionTotal ||= tidy(firstPresent(payload, ['totalCount', 'questionCount', 'questionTotalCount', 'askCount', 'total', 'count', 'totalNum']), 80);
-    const next = asBoolean(payload.hasNext);
+    const next = asBoolean(payload.hasNext ?? payload.hasMore);
     if (next !== null) questionHasNext = next;
-    for (const item of list) {
+    for (const item of list.flatMap((row) => Array.isArray(row?.clusterList) ? row.clusterList : [row])) {
       if (!item || typeof item !== 'object' || questions.length >= questionLimit) break;
-      const question = tidy(firstPresent(item, ['questionTitle', 'questionContent', 'questionText', 'question', 'ask', 'askContent', 'title', 'text']), 1200);
+      const question = tidy(firstPresent(item, ['questionTitle', 'questionContent', 'questionText', 'question', 'ask', 'askContent', 'title', 'text', 'content']), 1200);
       const date = tidy(firstPresent(item, ['gmtCreate', 'date', 'createTime']), 80);
       const answers = [
         answerTexts(item.answer), answerTexts(item.answerTitle), answerTexts(item.answerContent),
@@ -283,6 +312,7 @@ function parseCommerceNetworkRecords(records = {}, options = {}) {
 module.exports = {
   ENDPOINT_PATTERNS,
   classifyCommerceEndpoint,
+  jdReviewPageNumber,
   parseCommerceResponse,
   findCommercePayload,
   parseCommerceNetworkRecords,

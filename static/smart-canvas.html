@@ -10,17 +10,17 @@
     <script src="/static/js/xiaomei-shell-kernel.js?v=1.0.21.1795425156&folder-media-merge=1"></script>
     <script src="/static/js/theme.js?v=1.0.21.1794196667"></script>
     <script src="/static/js/xiaomei-touch-input.js?v=1.0.21.1794542393"></script>
-    <script src="/static/js/i18n.js?v=1.0.21.1796203179&image-content-block=1&crop-status=1&batch-settings=2026.11.04.1&prompt-find=2026.10.24.4&detail-stitch=2026.10.17.6&upload-documents=2026.10.14.1&document-images=2026.10.14.1&prompt-layout=2026.10.15.1&alt-copy=2026.10.28.4&text-stack=2026.10.21.2&commerce-plan-hint=2026.11.02.1&asset-sort=1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1"></script>
+    <script src="/static/js/i18n.js?v=1.0.21.1796301449&image-content-block=1&crop-status=1&batch-settings=2026.11.04.1&prompt-find=2026.10.24.4&detail-stitch=2026.10.17.6&upload-documents=2026.10.14.1&document-images=2026.10.14.1&prompt-layout=2026.10.15.1&alt-copy=2026.10.28.4&text-stack=2026.10.21.2&commerce-plan-hint=2026.11.02.1&asset-sort=1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1&image-compress=3"></script>
     <link rel="stylesheet" href="/static/css/theme.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/canvas-editor-common.css?v=1.0.21.1794542393">
-<link rel="stylesheet" href="/static/css/smart-canvas.css?v=1.0.21.1796205749&create-menu-compact=2026.11.23.1&network-signal=1&image-reverse=2026.11.23.5&crop-status=1&v=1.0.21&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&compare-preview=2026.11.04.1&workflow-params=1&asset-sort=2&integrated=1&image-delivery-recovery=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&adaptive-grid-resize=2026.11.26.1&asset-panel-ux=2026.12.02.1">
+<link rel="stylesheet" href="/static/css/smart-canvas.css?v=1.0.21.1796303259&create-menu-compact=2026.11.23.1&network-signal=1&image-reverse=2026.11.23.5&crop-status=1&v=1.0.21&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&compare-preview=2026.11.04.1&workflow-params=1&asset-sort=2&integrated=1&image-delivery-recovery=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&adaptive-grid-resize=2026.11.26.1&asset-panel-ux=2026.12.02.1&image-file-size=1&image-compress=3&result-badges=2">
 <link rel="stylesheet" href="/static/css/smart-canvas-replica.css?v=1.0.21.1795483790&node-layout=11&copy-editor=3&template-elements=3&product-details=1&pixel-size=1&combination=3&copy-modes=2&replica-secondary=2&replica-progress=1">
 <link rel="stylesheet" href="/static/css/smart-canvas-sku.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/smart-expert-workflow.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/canvas-folder-batch.css?v=1.0.21.1789432724">
     <script src="/static/js/background-removal-bridge.js?v=1.0.21.1789009721"></script>
     <link rel="stylesheet" href="/static/vendor/fluent/tokens.css?v=1.0.21.1790178173">
-    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1796204718&agent-model-picker=2026.09.28.1&reference-layout=2026.10.19.1&skill-manager=2026.10.19.1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1">
+    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1796204718&agent-model-picker=2026.09.28.1&reference-layout=2026.10.19.1&skill-manager=2026.10.19.1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1&image-compress=3">
     <link rel="stylesheet" href="/static/css/smart-canvas-agent.css?v=1.0.21.1795417980&dark-model-picker=2026.10.12.2&dark-agent-contrast=2026.10.12.6&reference-picker=2026.10.19.2&agent-ui-polish=2026.10.27.2&prompt-shortcut=1">
     <link rel="stylesheet" href="/static/css/project-agent.css?v=1.0.21.1794192428&memory-layout=2026.10.19.1">
     <link rel="stylesheet" href="/static/css/canvas-multi-agent.css?v=1.0.21.1794192428">
@@ -837,11 +837,78 @@
                     <button id="brushRedoBtn" class="image-edit-btn secondary" type="button" onclick="redoEditDrawing()" title="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
                     <button class="image-edit-btn secondary" type="button" onclick="clearEditDrawing()"><i data-lucide="eraser" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
                 </div>
-                <div id="imageResizeTools" class="image-edit-tools image-resize-tools">
-                    <label><span>倍数</span> <input id="imageResizeScaleRange" type="range" min="0.05" max="1" step="0.05" value="0.5"></label>
-                    <label><input id="imageResizeScaleInput" type="number" min="0.05" max="1" step="0.05" value="0.5"><span>×</span></label>
-                    <span id="imageResizeResolution" class="image-edit-sub image-resize-resolution">-</span>
-                </div>
+                <aside id="imageCompressTools" class="image-edit-tools image-compress-tools" aria-label="压缩设置">
+                    <div class="compress-meta-strip">
+                        <div class="compress-meta-cell">
+                            <span class="compress-meta-label" data-i18n="smart.compressMetaOriginal">原文件</span>
+                            <strong id="imageCompressOriginal" class="compress-meta-value">—</strong>
+                        </div>
+                        <div class="compress-meta-cell">
+                            <span class="compress-meta-label" data-i18n="smart.compressMetaDimensions">像素宽高</span>
+                            <strong id="imageCompressDimensions" class="compress-meta-value">—</strong>
+                        </div>
+                        <div class="compress-meta-cell">
+                            <span class="compress-meta-label" data-i18n="smart.compressMetaFormat">当前格式</span>
+                            <strong id="imageCompressFormat" class="compress-meta-value">—</strong>
+                        </div>
+                    </div>
+
+                    <div class="compress-section">
+                        <div class="compress-field-head">
+                            <label for="imageCompressTarget" class="compress-field-label" data-i18n="smart.compressTarget">目标体积</label>
+                            <span id="imageCompressDeltaBadge" class="compress-delta-badge" hidden></span>
+                        </div>
+                        <div id="imageCompressInputGroup" class="compress-input-group">
+                            <input id="imageCompressTarget" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="0">
+                            <span class="compress-input-divider" aria-hidden="true"></span>
+                            <div class="compress-unit-wrap">
+                                <label for="imageCompressUnit" class="sr-only" data-i18n="smart.compressUnit">体积单位</label>
+                                <select id="imageCompressUnit"><option value="1000">KB</option><option value="1000000">MB</option></select>
+                                <i data-lucide="chevron-down" aria-hidden="true"></i>
+                            </div>
+                        </div>
+                        <div class="compress-slider-block">
+                            <label for="imageCompressSlider" class="sr-only" data-i18n="smart.compressRatioSlider">目标体积比例</label>
+                            <input id="imageCompressSlider" class="compress-slider" type="range" min="5" max="95" step="1" value="50">
+                            <div class="compress-slider-scale" aria-hidden="true">
+                                <span data-i18n="smart.compressSmaller">更小体积</span>
+                                <span id="imageCompressRatioReadout" class="compress-slider-readout">50%</span>
+                                <span data-i18n="smart.compressHigherQuality">更高画质</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="compress-section compress-presets-section">
+                        <div class="compress-preset-group">
+                            <div class="compress-preset-label" data-i18n="smart.compressPresetRatio">按比例压缩</div>
+                            <div id="imageCompressRatioPresets" class="compress-preset-grid" role="group" aria-label="按比例压缩">
+                                <button type="button" class="compress-preset-btn" data-compress-ratio="0.3">30%</button>
+                                <button type="button" class="compress-preset-btn" data-compress-ratio="0.5">50%</button>
+                                <button type="button" class="compress-preset-btn" data-compress-ratio="0.7">70%</button>
+                                <button type="button" class="compress-preset-btn" data-compress-ratio="0.85">85%</button>
+                            </div>
+                        </div>
+                        <div id="imageCompressLimitGroup" class="compress-preset-group" hidden>
+                            <div class="compress-preset-label" data-i18n="smart.compressPresetLimit">常用体积上限</div>
+                            <div id="imageCompressLimitPresets" class="compress-preset-grid" role="group" aria-label="常用体积上限"></div>
+                        </div>
+                    </div>
+
+                    <div id="imageCompressSummary" class="compress-summary" hidden>
+                        <div class="compress-summary-head">
+                            <span id="imageCompressBeforeAfter" class="compress-summary-range"></span>
+                            <span id="imageCompressSavings" class="compress-summary-savings"></span>
+                        </div>
+                        <div class="compress-bar-track" aria-hidden="true">
+                            <div id="imageCompressBarFill" class="compress-bar-fill"></div>
+                        </div>
+                        <p id="imageCompressStrategyNote" class="compress-strategy-note"></p>
+                    </div>
+
+                    <div id="imageCompressQuickFix" class="compress-quick-fix" hidden>
+                        <button id="imageCompressQuickFixBtn" type="button" class="compress-quick-fix-btn"></button>
+                    </div>
+                </aside>
                 <div id="imageLocalRepairTools" class="image-edit-tools">
                     <label class="feature-reference-select"><span>正确参考图</span><select id="localRepairReferenceSelect"></select></label>
                     <button class="image-edit-btn secondary" type="button" onclick="resetLocalRepairEdit()"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>重置透视</span></button>
@@ -959,7 +1026,6 @@
                                 <div class="outpaint-handle" data-outpaint-handle="sw"></div>
                             </div>
                             <div id="outpaintResolution" class="outpaint-resolution"></div>
-                            <div id="resizeResolutionOverlay" class="resize-resolution-overlay"></div>
                         </div>
                     </div>
                     <div id="smartEditAnnotationBar" class="smart-edit-annotation-bar" aria-label="智能改图区域工具">
@@ -993,6 +1059,13 @@
                         <span id="previewLoadingText" data-i18n="smart.previewLoading">正在加载预览…</span>
                         <button id="previewRetryBtn" type="button" data-i18n="smart.previewRetry" hidden>重新加载</button>
                     </div>
+                </div>
+                <div id="compressStageZoom" class="compress-stage-zoom" role="group" aria-label="预览缩放">
+                    <button id="compressZoomOutBtn" type="button" data-i18n-title="smart.compressZoomOut" title="缩小预览" aria-label="缩小预览"><i data-lucide="minus" aria-hidden="true"></i></button>
+                    <button id="compressZoomResetBtn" type="button" class="compress-zoom-readout" data-i18n-title="smart.compressZoomReset" title="重置为适应窗口"><span id="compressZoomValue">100%</span></button>
+                    <button id="compressZoomInBtn" type="button" data-i18n-title="smart.compressZoomIn" title="放大预览" aria-label="放大预览"><i data-lucide="plus" aria-hidden="true"></i></button>
+                    <span class="compress-zoom-sep" aria-hidden="true"></span>
+                    <button id="compressZoomFitBtn" type="button" class="compress-zoom-fit" data-i18n="smart.compressZoomFit" data-i18n-title="smart.compressZoomReset" title="重置为适应窗口">适应</button>
                 </div>
                 <div id="gifPreviewBar" class="gif-preview-bar" hidden>
                     <div id="gifPreviewControls" class="gif-preview-controls" hidden>
@@ -1175,7 +1248,7 @@
        <script src="/static/js/classic-canvas-grid.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-grid.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/classic-canvas-annotations.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas-image-editor.js?v=1.0.21.1794549425&crop-status=1"></script>
+       <script src="/static/js/smart-canvas-image-editor.js?v=1.0.21.1796301517&crop-status=1&image-compress=3"></script>
        <script src="/static/js/smart-canvas-outpaint.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-ocr.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-run-graph.js?v=1.0.21.1794542393&ancestors=1"></script>
@@ -1191,22 +1264,22 @@
        <script src="/static/js/smart-canvas-loop-editor.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-node-drop.js?v=1.0.21.1794542393&release-position=1"></script>
        <script src="/static/js/smart-canvas-parameter-controls.js?v=1.0.21.1794542393&workflow-params=1"></script>
-       <script src="/static/js/smart-canvas-generation-references.js?v=1.0.21.1794542393"></script>
+       <script src="/static/js/smart-canvas-generation-references.js?v=1.0.21.1796283574&upstream-ref-order=1"></script>
        <script src="/static/js/smart-canvas-connection-eraser.js?v=1.0.21.1795417980&prompt-shortcut=1"></script>
        <script src="/static/js/smart-canvas-thumbnail-drag.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-thumbnails.js?v=1.0.21.1794818028&gestures=1&inline-playback=1&preview-fallback=1"></script>
-       <script src="/static/js/smart-canvas-prompt-content.js?v=1.0.21.1795422906&generation-edit=2026.11.23.1&caret=1"></script>
+       <script src="/static/js/smart-canvas-prompt-content.js?v=1.0.21.1796263817&generation-edit=2026.11.23.1&caret=1&text-undo=1"></script>
        <script src="/static/js/smart-canvas-prompt-mentions.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-prompt-execution.js?v=1.0.21.1795413324&image-reverse=2026.11.23.2"></script>
        <script src="/static/js/smart-canvas-prompt-node.js?v=1.0.21.1796202670&zh-errors=1&image-reverse=2026.11.23.5"></script>
        <script src="/static/js/smart-canvas-agent-execution.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-text-fields.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-card-events.js?v=1.0.21.1796175044&video-cancel=2026.11.13.1&text-focus=2026.12.02.1"></script>
-       <script src="/static/js/smart-canvas-node-media.js?v=1.0.21.1795665026&adaptive-grid-resize=2026.11.26.1"></script>
+       <script src="/static/js/smart-canvas-node-media.js?v=1.0.21.1796300182&adaptive-grid-resize=2026.11.26.1&image-file-size=1"></script>
        <script src="/static/js/smart-canvas-groups.js?v=1.0.21.1795665025&ungroup-layout=2026.11.23.1&adaptive-grid-resize=2026.11.26.1"></script>
        <script src="/static/js/smart-canvas-workflow-params.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/canvas-engine-gray.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas.js?v=1.0.21.1796203348&zh-errors=3&image-content-block=1&seedream-55-presets=1&nano-banana-21-ratios=1&image-request-error=1&brush-output=1&create-menu-compact=2026.11.23.1&ungroup-layout=2026.11.23.1&generation-edit=2026.11.23.1&drop-preview=2026.11.23.1&image-reverse=2026.11.24.1&detail-slice=2026.11.23.1&preview-fallback=1&crop-status=1&video-6789=2026.11.30.1&v=1.0.21&batch-copy-links=2026.11.05.1&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&commerce-plan-hint=2026.11.26.1&sku=2026.11.03.11&template-start=2026.11.02.1&batch-remove=2026.11.02.1&batch-replan=2026.11.03.1&batch-font=2026.11.03.1&prompt-edit=2026.11.03.1&batch-link=2026.11.03.1&product-retouch-node=2026.11.04.4&compare-slider=2026.11.04.1&replica=2026.11.05.3&comfy-run-status=2026.11.04.1&batch-preview-nav=2026.11.04.1&batch-order=2026.11.04.1&image-result-recovery=2026.11.23.1&batch-stop=2026.11.05.1&gif-output=2026.11.06.1&svg-output=2026.11.06.1&batch-text-model=2026.11.05.1&agent-text-model=2026.11.05.1&batch-main-copy=2026.11.05.1&batch-copy-follow=2026.11.13.1&batch-task-resume=1&source-ratio=2026.11.13.1&repair-node=2026.11.06.1&ai-render-roles=2026.11.06.1&group-batch=2026.11.06.1&xmViewportKernel=1&xmNodes=1&xmHistory=1&xmDocument=1&xmDispatch=1&loop-editor=1&node-drop=1&parameter-controls=1&generation-references=1&thumbnails=1&thumbnail-gestures=1&connection-eraser=1&thumbnail-drag=1&prompt-content=1&prompt-execution=1&prompt-node=1&agent-execution=1&prompt-mentions=1&text-fields=1&card-events=1&node-media=1&groups=1&workflow-params=1&asset-inbox=1&video-cancel=2026.11.13.1&video-caps=2026.11.13.1&integrated=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&replica-secondary=2&replica-progress=1&adaptive-grid-resize=2026.11.26.1&pan-text-focus=2026.12.02.1"></script>
+       <script src="/static/js/smart-canvas.js?v=1.0.21.1796302420&zh-errors=3&image-content-block=1&seedream-55-presets=1&nano-banana-21-ratios=1&image-request-error=1&brush-output=1&create-menu-compact=2026.11.23.1&ungroup-layout=2026.11.23.1&generation-edit=2026.11.23.1&drop-preview=2026.11.23.1&image-reverse=2026.11.24.1&detail-slice=2026.11.23.1&preview-fallback=1&crop-status=1&video-6789=2026.11.30.1&v=1.0.21&batch-copy-links=2026.11.05.1&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&commerce-plan-hint=2026.11.26.1&sku=2026.11.03.11&template-start=2026.11.02.1&batch-remove=2026.11.02.1&batch-replan=2026.11.03.1&batch-font=2026.11.03.1&prompt-edit=2026.11.03.1&batch-link=2026.11.03.1&product-retouch-node=2026.11.04.4&compare-slider=2026.11.04.1&replica=2026.11.05.3&comfy-run-status=2026.11.04.1&batch-preview-nav=2026.11.04.1&batch-order=2026.11.04.1&image-result-recovery=2026.11.23.1&batch-stop=2026.11.05.1&gif-output=2026.11.06.1&svg-output=2026.11.06.1&batch-text-model=2026.11.05.1&agent-text-model=2026.11.05.1&batch-main-copy=2026.11.05.1&batch-copy-follow=2026.11.13.1&batch-task-resume=1&source-ratio=2026.11.13.1&repair-node=2026.11.06.1&ai-render-roles=2026.11.06.1&group-batch=2026.11.06.1&xmViewportKernel=1&xmNodes=1&xmHistory=1&xmDocument=1&xmDispatch=1&loop-editor=1&node-drop=1&parameter-controls=1&generation-references=1&thumbnails=1&thumbnail-gestures=1&connection-eraser=1&thumbnail-drag=1&prompt-content=1&prompt-execution=1&prompt-node=1&agent-execution=1&prompt-mentions=1&text-fields=1&card-events=1&node-media=1&groups=1&workflow-params=1&asset-inbox=1&video-cancel=2026.11.13.1&video-caps=2026.11.13.1&integrated=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&replica-secondary=2&replica-progress=1&adaptive-grid-resize=2026.11.26.1&pan-text-focus=2026.12.02.1&upstream-ref-order=2&image-file-size=1&image-compress=3&result-badges=2"></script>
     <link rel="stylesheet" href="/static/css/smart-detail-slice.css?v=1.0.21.1795424924">
     <script src="/static/js/smart-detail-slice.js?v=1.0.21.1795756693"></script>
     <link rel="stylesheet" href="/static/css/smart-image-vectorizer.css?v=1.0.21.1794192428">
@@ -1219,7 +1292,7 @@
     <script src="/static/js/smart-detail-repair.js?v=1.0.21.1794192428"></script>
     <link rel="stylesheet" href="/static/css/smart-product-retouch.css?v=1.0.21.1794192428&product-retouch-node=2026.11.04.11">
     <script src="/static/js/smart-product-retouch.js?v=1.0.21.1795684531&product-retouch-node=2026.11.26.1"></script>
-    <script src="/static/js/smart-canvas-edit-suite.js?v=1.0.21.1795422844&custom-output-size=1"></script>
+    <script src="/static/js/smart-canvas-edit-suite.js?v=1.0.21.1796301449&custom-output-size=1&image-compress=2"></script>
 <script src="/static/js/local-bridge-ui.js?v=1.0.21.1789536752"></script>
     <script src="/static/js/shared-agent-skill.js?v=1.0.21.1791504727"></script>
 <script src="/static/js/link-analysis-client.js?v=1.0.21.1791637062"></script>

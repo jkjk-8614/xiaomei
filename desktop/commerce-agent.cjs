@@ -2,6 +2,7 @@
 
 const {
   classifyCommerceEndpoint,
+  jdReviewPageNumber,
   findCommercePayload,
   parseCommerceResponse,
   parseCommerceNetworkRecords,
@@ -22,6 +23,24 @@ const MODULE_TARGETS = Object.freeze({
     content: '[class*="AskAnswersWrap--"] [class*="ContentArea--"], [class*="AskAnswersWrap--"], [class*="leftDrawer"], [role="dialog"][aria-modal="true"], [class*="QuestionDrawer"], [class*="questionDrawer"], [class*="AskDrawer"], [class*="askDrawer"], [class*="QuestionList"], [class*="question-list"], [class*="AskList"], [class*="ask-list"]',
     close: '[class*="leftDrawer"] [class*="closeWrap"], [class*="AskAnswersWrap"] [class*="closeWrap"], [class*="QuestionDrawer"] [class*="close"], [class*="questionDrawer"] [class*="close"], [role="dialog"][aria-modal="true"] button[aria-label*="关闭"]',
   }),
+});
+
+const JD_MODULE_TARGETS = Object.freeze({
+  reviews: {
+    label: MODULE_TARGETS.reviews.label,
+    region: '#comment-root, .evaluation-qq',
+    entry: '#comment-root .all-btn',
+    content: '#rateList [class*="_rateListContainer_"]',
+    close: '#rateList [class*="_closeIcon_"]',
+    folded: '#rateList [class*="_foldComment_"] [class*="_hoverContent_"]',
+  },
+  questions: {
+    label: MODULE_TARGETS.questions.label,
+    region: '#answers-root, .evaluation-qq',
+    entry: '#answers-root .all-btn, #answers-root .has-more',
+    content: '#qaList [class*="_list_"]:has([data-virtuoso-scroller])',
+    close: '#qaList [class*="_closeIcon_"]',
+  },
 });
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -49,11 +68,12 @@ function createCommerceNetworkCapture(webContents) {
     if (disposed) return;
     if (method === 'Network.requestWillBeSent') {
       const request = params.request || {};
-      const kind = classifyCommerceEndpoint(request.url);
+      const kind = classifyCommerceEndpoint(request.url, request.postData);
       if (kind) requests.set(String(params.requestId), {
         kind,
         url: String(request.url || ''),
         requestId: String(params.requestId || ''),
+        jdReviewPage: kind === 'reviews' ? jdReviewPageNumber(request.url, request.postData) : 0,
       });
       return;
     }
@@ -112,13 +132,16 @@ function createCommerceNetworkCapture(webContents) {
   const ready = (async () => {
     attachedByUs = await attachDebugger(webContents);
     webContents.debugger.on('message', onMessage);
-    await webContents.debugger.sendCommand('Network.enable');
+    await webContents.debugger.sendCommand('Network.enable', { maxPostDataSize: 32768 });
     enabled = true;
   })();
 
   return {
     records,
     ready,
+    hasPending(kind) {
+      return [...requests.values()].some((request) => request.kind === kind);
+    },
     async settle(milliseconds = 450) {
       await ready.catch(() => {});
       await pause(Math.max(0, Number(milliseconds) || 0));
@@ -155,7 +178,7 @@ function createCommerceNetworkCapture(webContents) {
   };
 }
 
-const TARGET_SCRIPT = String.raw`(({ selector, reveal }) => {
+const TARGET_SCRIPT = String.raw`(({ selector, reveal, textIncludes }) => {
   const visible = (node) => {
     if (!node) return false;
     try {
@@ -164,7 +187,8 @@ const TARGET_SCRIPT = String.raw`(({ selector, reveal }) => {
       return box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
     } catch { return false; }
   };
-  const node = [...document.querySelectorAll(selector || '')].find(visible);
+  const node = [...document.querySelectorAll(selector || '')].find((item) => visible(item)
+    && (!textIncludes || String(item.innerText || item.textContent || '').includes(textIncludes)));
   if (!node) return { ok: false, selector };
   if (reveal) { try { node.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch {} }
   const box = node.getBoundingClientRect();
@@ -182,14 +206,15 @@ const TARGET_SCRIPT = String.raw`(({ selector, reveal }) => {
   };
 })`;
 
-const DOM_CLICK_SCRIPT = String.raw`(({ selector }) => {
+const DOM_CLICK_SCRIPT = String.raw`(({ selector, textIncludes }) => {
   const visible = (node) => {
     if (!node) return false;
     const box = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     return box.width > 0 && box.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
   };
-  const node = [...document.querySelectorAll(selector || '')].find(visible);
+  const node = [...document.querySelectorAll(selector || '')].find((item) => visible(item)
+    && (!textIncludes || String(item.innerText || item.textContent || '').includes(textIncludes)));
   if (!node) return { ok: false, selector, reason: '目标当前不可见' };
   try {
     node.click();
@@ -199,7 +224,7 @@ const DOM_CLICK_SCRIPT = String.raw`(({ selector }) => {
   }
 })`;
 
-const DOM_SCROLL_SCRIPT = String.raw`(({ selector, amount }) => {
+const DOM_SCROLL_SCRIPT = String.raw`(({ selector, amount, limitToViewport }) => {
   const visible = (node) => {
     if (!node) return false;
     const box = node.getBoundingClientRect();
@@ -211,7 +236,8 @@ const DOM_SCROLL_SCRIPT = String.raw`(({ selector, amount }) => {
   if (node) {
     const before = Number(node.scrollTop || 0);
     const limit = Math.max(0, Number(node.scrollHeight || 0) - Number(node.clientHeight || 0));
-    node.scrollTop = Math.min(limit, before + delta);
+    const step = limitToViewport ? Math.min(delta, Math.max(1, Math.floor(node.clientHeight * 0.9))) : delta;
+    node.scrollTop = Math.min(limit, before + step);
     try { node.dispatchEvent(new Event('scroll', { bubbles: true })); } catch {}
     return { ok: true, changed: node.scrollTop !== before, atEnd: node.scrollTop >= limit - 8, scrollTop: node.scrollTop, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight };
   }
@@ -222,9 +248,9 @@ const DOM_SCROLL_SCRIPT = String.raw`(({ selector, amount }) => {
   return { ok: true, changed: after !== before, atEnd: after >= limit - 8, scrollTop: after, scrollHeight: limit + Number(window.innerHeight || 0), clientHeight: Number(window.innerHeight || 0) };
 })`;
 
-async function resolveTarget(webContents, selector, reveal = false) {
+async function resolveTarget(webContents, selector, reveal = false, textIncludes = '') {
   return webContents.executeJavaScript(
-    `(${TARGET_SCRIPT})(${JSON.stringify({ selector, reveal })})`,
+    `(${TARGET_SCRIPT})(${JSON.stringify({ selector, reveal, textIncludes })})`,
     true,
   );
 }
@@ -290,11 +316,12 @@ function createCommerceVisibleAgent(webContents, options = {}) {
   };
   const clickSelector = async (selector, clickOptions = {}) => {
     await ready;
-    let target = await resolveTarget(webContents, selector, true).catch(() => null);
-    if (!target?.ok && clickOptions.scrollUntil) target = await scrollUntilSelector(selector, clickOptions.maxScrollPasses || 24);
+    const textIncludes = clickOptions.textIncludes;
+    let target = await resolveTarget(webContents, selector, true, textIncludes).catch(() => null);
+    if (!target?.ok && clickOptions.scrollUntil && !textIncludes) target = await scrollUntilSelector(selector, clickOptions.maxScrollPasses || 24);
     if (!target?.ok) return { ok: false, selector, reason: '目标当前不可见' };
-    if (await backgrounded()) {
-      const result = await webContents.executeJavaScript(`(${DOM_CLICK_SCRIPT})(${JSON.stringify({ selector })})`, true).catch(() => null);
+    if (clickOptions.preferDom || await backgrounded()) {
+      const result = await webContents.executeJavaScript(`(${DOM_CLICK_SCRIPT})(${JSON.stringify({ selector, textIncludes })})`, true).catch(() => null);
       if (result?.ok) return { ...result, x: target.x, y: target.y, input: 'dom' };
     }
     await mouseEvent(webContents, 'mouseMoved', target.x, target.y);
@@ -304,12 +331,12 @@ function createCommerceVisibleAgent(webContents, options = {}) {
     await mouseEvent(webContents, 'mouseReleased', target.x, target.y, { button: 'left', buttons: 0, clickCount: 1 });
     return { ok: true, selector, text: target.text, x: target.x, y: target.y, input: 'cdp' };
   };
-  const scrollSelector = async (selector, amount = 600) => {
+  const scrollSelector = async (selector, amount = 600, scrollOptions = {}) => {
     await ready;
     const target = selector ? await resolveTarget(webContents, selector, false).catch(() => null) : null;
     if (selector && !target?.ok) return { ok: false, selector, amount, changed: false, atEnd: true, targetMissing: true, reason: '目标采集内容区域当前不可见' };
-    if (await backgrounded()) {
-      const result = await webContents.executeJavaScript(`(${DOM_SCROLL_SCRIPT})(${JSON.stringify({ selector, amount })})`, true).catch(() => null);
+    if (scrollOptions.preferDom || await backgrounded()) {
+      const result = await webContents.executeJavaScript(`(${DOM_SCROLL_SCRIPT})(${JSON.stringify({ selector, amount, limitToViewport: scrollOptions.preferDom })})`, true).catch(() => null);
       if (result?.ok) return { ...result, selector, input: 'dom' };
     }
     const size = webContents.getContentSize?.() || [900, 700];
@@ -338,4 +365,4 @@ function createCommerceVisibleAgent(webContents, options = {}) {
   return { ready, screenshot, clickSelector, scrollSelector, scrollPage, scrollUntilSelector, pressKey, targets: MODULE_TARGETS };
 }
 
-module.exports = { MODULE_TARGETS, createCommerceNetworkCapture, createCommerceVisibleAgent };
+module.exports = { JD_MODULE_TARGETS, MODULE_TARGETS, createCommerceNetworkCapture, createCommerceVisibleAgent };
