@@ -36,7 +36,7 @@ import html
 import importlib.util
 from importlib import metadata as importlib_metadata
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, aclosing, contextmanager
+from contextlib import ExitStack, aclosing, asynccontextmanager, contextmanager
 from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from pathlib import Path, PurePosixPath
@@ -51,6 +51,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from fastapi.middleware.cors import CORSMiddleware
+from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import ImageContent, TextContent
 
 # 便携 Python 的 python310._pth 只包含解释器目录；显式加入项目根目录，
 # 以便在导入本地模块前加载同目录的 agent_skill_store、bridge_api 等文件。
@@ -2989,7 +2992,7 @@ class OnlineImageRequest(BaseModel):
     # 记录所属的画布项目，不会发送给上游模型。
     project_id: str = ""
     size: str = "1024x1024"
-    # Optional final pixel dimensions for canvas batch output.
+    # Optional exact pixel dimensions for the saved image.
     output_size: str = Field(default="", pattern=r"^(?:[1-9][0-9]{0,3}x[1-9][0-9]{0,3})?$")
     # 与画布的画质选项一致，独立于提示词和像素尺寸。
     resolution: str = ""
@@ -3940,6 +3943,7 @@ class CanvasVideoRequest(BaseModel):
     client_request_id: str = Field(default="", max_length=120)
     # 画布视频也写入共享历史，因此沿用图片生成的项目归属字段。
     project_id: str = ""
+    history_source: Literal["canvas", "chat"] = "canvas"
 
 class TempShUploadRequest(BaseModel):
     url: str = ""
@@ -5177,9 +5181,13 @@ def _complete_chat_reply(user_id, conversation, prompt, reply, history_record):
         return CHAT_CONVERSATIONS.append_reply(user_id, conversation["id"], prompt["id"], reply)
     finally:
         if history_record:
-            save_to_history(history_record)
-            if GLOBAL_LOOP:
-                asyncio.run_coroutine_threadsafe(workspace_events.broadcast_new_image(history_record), GLOBAL_LOOP)
+            save_chat_image_history(history_record)
+
+
+def save_chat_image_history(history_record):
+    save_to_history(history_record)
+    if GLOBAL_LOOP:
+        asyncio.run_coroutine_threadsafe(workspace_events.broadcast_new_image(history_record), GLOBAL_LOOP)
 
 
 def _chat_reply_events(user_id, conversation, prompt, reply, *, send_delta=False):
@@ -22729,7 +22737,7 @@ async def save_remote_video_to_output(url, prefix="video_", category="output"):
 
 
 def save_canvas_video_to_history(payload: CanvasVideoRequest, provider, result):
-    """把画布视频成功结果写入共享历史记录。"""
+    """把成功生成的视频写入共享历史记录。"""
     if not isinstance(result, dict):
         return result
     raw_items = result.get("video_items")
@@ -22768,6 +22776,7 @@ def save_canvas_video_to_history(payload: CanvasVideoRequest, provider, result):
     provider_id = str(provider.get("id") or getattr(payload, "provider_id", "") or "")
     provider_name = str(provider.get("name") or provider_id)
     model = str(getattr(payload, "model", "") or "")
+    history_source = payload.history_source
     try:
         duration = max(1, min(60, int(getattr(payload, "duration", 5) or 5)))
     except (TypeError, ValueError):
@@ -22779,15 +22788,15 @@ def save_canvas_video_to_history(payload: CanvasVideoRequest, provider, result):
         "video_items": video_items,
         "timestamp": time.time(),
         "type": "video",
-        "history_source": "canvas",
+        "history_source": history_source,
         "project_id": str(getattr(payload, "project_id", "") or "").strip(),
         "model": model,
         "provider_id": provider_id,
         "provider_name": provider_name,
         "task_id": result.get("task_id") or result.get("video_id") or None,
         "params": {
-            "source": "canvas_video",
-            "history_source": "canvas",
+            "source": "gpt_chat" if history_source == "chat" else "canvas_video",
+            "history_source": history_source,
             "project_id": str(getattr(payload, "project_id", "") or "").strip(),
             "provider_id": provider_id,
             "model": model,
@@ -24240,8 +24249,8 @@ COMFLY_GEMINI_STANDARD_SIZES = {
 # 所以 comfly 上的超宽请求统一降级为最接近的可达比例 16:9。
 COMFLY_GEMINI_RATIO_ALIAS = {"21:9": "16:9"}
 
-CUSTOM_RATIO_LONG_SIDE = {"1k": 1536, "2k": 2048, "4k": 3840}
-CUSTOM_RATIO_PIXEL_LIMIT = {"1k": 1572864, "2k": 4194304, "4k": 8294400}
+CUSTOM_RATIO_LONG_SIDE = {"1k": 1536, "1.5k": 2048, "2k": 2048, "4k": 3840}
+CUSTOM_RATIO_PIXEL_LIMIT = {"1k": 1572864, "1.5k": 2359296, "2k": 4194304, "4k": 8294400}
 
 
 def parse_ratio_or_size_dimensions(value):
@@ -24315,8 +24324,25 @@ def resolve_image_generation_params(size="1024x1024", resolution="", aspect_rati
     resolution = str(resolution or "").strip().lower()
     if not resolution:
         return {"size": size, "resolution": "", "aspect_ratio": aspect_ratio}
+    if volcengine_images.is_seedream_55(model):
+        presets = volcengine_images.SEEDREAM_55_PRESET_SIZES.get(resolution)
+        if presets:
+            aspect = str(aspect_ratio or "").strip().lower()
+            if aspect in {"source", "adaptive", "keep_ratio"}:
+                return {"size": size, "resolution": resolution, "aspect_ratio": aspect_ratio}
+            width, height = parse_ratio_or_size_dimensions(aspect or size)
+            divisor = math.gcd(width, height) or 1
+            ratio = f"{width // divisor}:{height // divisor}" if width and height else "1:1"
+            if ratio == "7:3":
+                ratio = "21:9"
+            resolved = presets.get(ratio)
+            if not aspect and size in presets.values():
+                resolved = size
+            if not resolved:
+                resolved = custom_ratio_image_size(ratio, resolution)
+            return {"size": resolved, "resolution": resolution, "aspect_ratio": aspect_ratio or ratio}
     if resolution not in {"1k", "2k", "4k"}:
-        raise HTTPException(status_code=422, detail="图片画质请选择 1K、2K 或 4K")
+        raise HTTPException(status_code=422, detail="当前图片模型的分辨率请选择 1K、2K 或 4K")
     adaptive = str(aspect_ratio or "").strip().lower() in {"source", "adaptive", "keep_ratio"}
 
     aspect_w, aspect_h = parse_ratio_or_size_dimensions(aspect_ratio) if not adaptive else (0, 0)
@@ -24467,7 +24493,7 @@ def soonstudio_seedream_variant(model):
         "seedream-v5-pro" in normalized and "layer" not in normalized
     ):
         return "v5-pro"
-    if volcengine_images._limits(normalized) is not None:
+    if not volcengine_images.is_seedream_55(normalized) and volcengine_images._limits(normalized) is not None:
         return "doubao"
     return ""
 
@@ -24495,6 +24521,21 @@ def soonstudio_seedream_v55_dimensions(size):
     ):
         return None
     return width, height
+
+
+def soonstudio_seedream_v55_output_size(payload, provider, model, size):
+    if (
+        not is_soonstudio_provider(provider)
+        or soonstudio_seedream_variant(model) != "v5.5"
+        or payload.output_format or payload.operation or payload.outpaint_mode
+        or payload.product_retouch or payload.product_fidelity.get("enabled")
+        or (not payload.output_size and "size" not in payload.model_fields_set and not payload.resolution)
+    ):
+        return ""
+    width, height = parse_size_pair(payload.output_size or size)
+    if 0 < min(width, height) and max(width, height) <= 8192:
+        return f"{width}x{height}"
+    return ""
 
 
 def soonstudio_seedream_v5_pro_resolution(model, requested_resolution=""):
@@ -24535,6 +24576,33 @@ def soonstudio_fixed_output_resolution(model):
     if normalized in {"gpt-image-2-all", "gpt-image-2-1k", "gpt-image-2-5-1k"}:
         return "1K"
     return ""
+
+
+def seedream_55_edit_file(ref, index):
+    max_bytes = 20 * 1024 * 1024
+    address = ref["url"]
+    try:
+        path = output_file_from_url(address)
+        if path:
+            with open(path, "rb") as source:
+                content = source.read(max_bytes + 1)
+        elif address.startswith("data:image/"):
+            encoded = address.partition(";base64,")[2]
+            if len(encoded) > 4 * ((max_bytes + 2) // 3):
+                raise HTTPException(413, detail=f"第 {index} 张参考图超过 20 MiB，请缩小图片后重试。")
+            content = base64.b64decode(encoded, validate=True)
+        else:
+            content, _ = fetch_remote_media_bytes(address, max_bytes=max_bytes) or (b"", "")
+        if len(content) > max_bytes:
+            raise HTTPException(413, detail=f"第 {index} 张参考图超过 20 MiB，请缩小图片后重试。")
+        with Image.open(BytesIO(content)) as image:
+            format_name = image.format
+            if format_name not in {"PNG", "JPEG", "WEBP"} or getattr(image, "is_animated", False):
+                raise ValueError("Unsupported image format")
+            image.verify()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+        raise HTTPException(400, detail=f"无法读取第 {index} 张参考图，请重新导入静态 PNG、JPEG 或 WebP 图片。") from error
+    return "image[]", (f"reference-{index}.{format_name.lower()}", content, Image.MIME[format_name])
 
 
 async def generate_ai_image(prompt, size, quality, model, reference_images=None, provider_id="comfly", aspect_ratio="", background="auto", resolution="", *, size_is_resolved=False, prefer_native_gemini=False, output_format=""):
@@ -24820,6 +24888,18 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
                     "optimizePromptMode": "standard",
                     "response_format": "url",
                 }
+                # 图生图接口只接收分辨率档位，按档位提交时由模型读取提示词中的画幅。
+                width, height = parse_ratio_or_size_dimensions(aspect_ratio)
+                if not (width and height):
+                    width, height = parse_size_pair(size)
+                if width and height:
+                    divisor = math.gcd(width, height)
+                    orientation = "竖版" if width < height else "横版" if width > height else "正方形"
+                    reference_instruction = "根据参考图中的内容和风格，按指定画幅重新安排主体与背景。" if has_refs else ""
+                    body["prompt"] = (
+                        f"输出画幅为 {width // divisor}:{height // divisor}（{orientation}，宽高比）。"
+                        f"按这个画幅构图，完整保留主体，让画面内容铺满画幅。{reference_instruction}\n\n{prompt}"
+                    )
                 if has_refs:
                     body["images"] = encoded_refs
                     body["resolution"] = target_resolution
@@ -24975,6 +25055,21 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
                 references=image_payload, aspect=comfly_gemini_aspect_ratio,
             )
             response = await client.post(gen_url, json=body, headers=api_headers(provider=provider, model=model))
+        elif (
+            image_refs and not mask_refs and not image_refs[0].get("outpaint_canvas")
+            and image_request_mode == "openai" and model.lower() == "seedream-5.5" and is_6789_provider(provider)
+        ):
+            if len(image_refs) > 10:
+                raise HTTPException(400, detail="6789API 的 Seedream 5.5 最多支持 10 张参考图，请移除多余图片。")
+            dimensions = parse_ratio_or_size_dimensions(aspect_ratio or size)
+            fields = gateway_images.seedream_55_edit_payload(model, prompt, dimensions)
+            files = [
+                await asyncio.to_thread(seedream_55_edit_file, ref, index)
+                for index, ref in enumerate(image_refs, 1)
+            ]
+            response = await client.post(
+                edit_url, data=fields, files=files, headers=api_headers(json_body=False, provider=provider, model=model),
+            )
         elif image_refs:
             if image_refs[0].get("outpaint_canvas") and not mask_refs:
                 mask_refs = [image_refs[0]]
@@ -28045,6 +28140,13 @@ async def ai_config(response: Response):
         "comfy_instances": COMFYUI_INSTANCES,
         "api_providers": providers,
         "reference_image_limits": canvas_reference_image_limits(providers),
+        "seedream_55_presets": {
+            "models": sorted({
+                model for provider in providers for model in (provider.get("image_models") or [])
+                if volcengine_images.is_seedream_55(model)
+            }),
+            "sizes": volcengine_images.SEEDREAM_55_PRESET_SIZES,
+        },
         "has_api_key": bool(AI_API_KEY),
     }
 
@@ -28960,7 +29062,7 @@ def finish_product_fidelity(context, url):
     return composed_url, meta
 
 
-def fit_image_result_to_size(result, output_size):
+def fit_image_result_to_size(result, output_size, *, require_source_aspect=False):
     target = parse_size_pair(output_size)
     if not all(target):
         return result
@@ -28975,6 +29077,22 @@ def fit_image_result_to_size(result, output_size):
             with Image.open(path) as source:
                 oriented = ImageOps.exif_transpose(source)
                 if oriented.size != target:
+                    if require_source_aspect:
+                        width, height = oriented.size
+                        target_width, target_height = target
+                        target_ratio = target_width / target_height
+                        wrong_orientation = (
+                            (target_width < target_height and width >= height)
+                            or (target_width > target_height and width <= height)
+                        )
+                        if wrong_orientation or abs(width / height - target_ratio) > target_ratio * 0.03:
+                            error = HTTPException(
+                                status_code=502,
+                                detail=f"SoonStudio 返回 {width} × {height}，与所选 {target_width} × {target_height} 画幅不符。"
+                                       "请重新生成，或切换到能指定输出画幅的模型。",
+                            )
+                            error.upstream_terminal_error = True
+                            raise error
                     mode = "RGBA" if image_has_alpha(oriented) else "RGB"
                     image = ImageOps.fit(oriented.convert(mode), target, method=Image.Resampling.LANCZOS)
                     buffer = BytesIO()
@@ -28991,13 +29109,18 @@ def fit_image_result_to_size(result, output_size):
     return result
 
 
-async def protect_recovered_product_result(result, recovery_id=""):
+async def protect_recovered_product_result(result, recovery_id="", *, partial=False):
     with CANVAS_TASK_LOCK:
         task = next((dict(task) for task in CANVAS_TASKS.values()
                      if task.get('provider_id') == result.get('provider_id')
                      and ((recovery_id and task.get('recovery_id') == recovery_id)
                           or (result.get('task_id') and result.get('task_id') in [task.get('upstream_task_id'), *(task.get('upstream_task_ids') or [])]))), None)
     request = (task or {}).get('request') or {}
+    output_size = request.get("output_size")
+    if request.get("require_source_aspect") and output_size:
+        return await asyncio.to_thread(fit_image_result_to_size, result, output_size, require_source_aspect=True)
+    if partial:
+        return result
     if request.get('product_retouch'):
         payload = OnlineImageRequest(prompt='产品精修', provider_id=result['provider_id'],
                                      model=task.get('model', ''), resolution=request.get('resolution') or '2k',
@@ -29007,7 +29130,7 @@ async def protect_recovered_product_result(result, recovery_id=""):
         result['model'] = payload.model
         return await finish_product_retouch_result(result, payload)
     if not request.get('product_fidelity', {}).get('enabled'):
-        return await asyncio.to_thread(fit_image_result_to_size, result, request["output_size"]) if request.get("output_size") else result
+        return await asyncio.to_thread(fit_image_result_to_size, result, output_size) if output_size else result
     payload = OnlineImageRequest(prompt='恢复产品保真结果', provider_id=result['provider_id'],
                                  model=task.get('model', ''), reference_images=request['fidelity_reference_images'],
                                  product_fidelity=request['product_fidelity'])
@@ -29045,6 +29168,8 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
     retouch_ratio = retouch_context['submitted_aspect_ratio'] if retouch_context else ''
     pixel_retouch = retouch_context is not None and not retouch_ratio
     request_aspect_ratio = retouch_ratio or payload.aspect_ratio
+    output_size = payload.output_size
+    seedream_output_size = ""
     if gif_output:
         requested_size = "auto"
     elif pixel_retouch:
@@ -29067,6 +29192,8 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
     else:
         image_params = resolve_image_generation_params(payload.size, payload.resolution, payload.aspect_ratio, model)
         requested_size = snap_size_to_multiple(image_params["size"], 16)
+        seedream_output_size = soonstudio_seedream_v55_output_size(payload, provider, model, image_params["size"])
+        output_size = output_size or seedream_output_size
     resolved_size = requested_size
     if (
         not gif_output and is_gpt_image_2_model(model)
@@ -29211,6 +29338,12 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
                     raise delivery_error from missing[0][2]
             if not local_urls:
                 raise HTTPException(status_code=502, detail="上游任务已完成，但没有取得可保存的图片数据")
+            if seedream_output_size:
+                fitted = await asyncio.to_thread(
+                    fit_image_result_to_size, {"images": local_urls, "image_items": local_items},
+                    seedream_output_size, require_source_aspect=True,
+                )
+                local_urls, local_items = fitted["images"], fitted["image_items"]
             if fidelity_context:
                 protected = [await asyncio.to_thread(finish_product_fidelity, fidelity_context, url) for url in local_urls]
                 local_urls = [item[0] for item in protected]
@@ -29322,8 +29455,10 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
         ]
     if retouch_context:
         result = await finish_product_retouch_result(result, payload, retouch_context)
-    if payload.output_size:
-        result = await asyncio.to_thread(fit_image_result_to_size, result, payload.output_size)
+    if seedream_output_size:
+        result["params"]["output_size"] = seedream_output_size
+    elif output_size:
+        result = await asyncio.to_thread(fit_image_result_to_size, result, output_size)
     save_to_history(result)
     if GLOBAL_LOOP:
         asyncio.run_coroutine_threadsafe(workspace_events.broadcast_new_image(result), GLOBAL_LOOP)
@@ -29597,13 +29732,13 @@ async def recover_image_result(recovery_id, history_source, project_id):
         },
         "recovered_without_generation": True,
     }
+    result = await protect_recovered_product_result(result, recovery_id, partial=bool(missing))
     if missing:
         result["partial_failures"] = [{
             "error": image_delivery_failure(recovery_id, len(saved), len(slots)).detail,
             "recovery_id": recovery_id, "missing_count": len(missing),
         }]
     else:
-        result = await protect_recovered_product_result(result, recovery_id)
         for item, slot in zip(result["image_items"], sorted(saved)):
             item["recovery_slot"] = slot
     save_to_history(result)
@@ -29753,8 +29888,20 @@ async def create_canvas_image_task(payload: OnlineImageRequest):
         retouch_ratio = await prepare_product_retouch(payload, preflight=True)
     task_id = f"canvas_img_{uuid.uuid4().hex}"
     if payload.resolution and payload.output_format != "gif" and not (payload.product_retouch and not retouch_ratio):
+        model = payload.model
+        if not model:
+            provider = get_api_provider(payload.provider_id)
+            model = (provider.get("image_models") or [IMAGE_MODEL])[0]
         payload = payload.model_copy(update=resolve_image_generation_params(
-            payload.size, payload.resolution, payload.aspect_ratio, payload.model))
+            payload.size, payload.resolution, payload.aspect_ratio, model))
+    seedream_output_size = ""
+    if not payload.model or soonstudio_seedream_variant(payload.model) == "v5.5":
+        provider = get_api_provider(payload.provider_id)
+        model = payload.model or (provider.get("image_models") or [IMAGE_MODEL])[0]
+        seedream_output_size = soonstudio_seedream_v55_output_size(payload, provider, model, payload.size)
+        if seedream_output_size:
+            # 保存目标尺寸，查询原上游任务取回图片时也能按同一尺寸交付。
+            payload = payload.model_copy(update={"output_size": seedream_output_size})
     add_canvas_task(task_id, {
         "id": task_id,
         "type": "online-image",
@@ -29776,6 +29923,7 @@ async def create_canvas_image_task(payload: OnlineImageRequest):
             "canvas_batch_concurrency": payload.canvas_batch_concurrency,
             "size": payload.size,
             **({"output_size": payload.output_size} if payload.output_size else {}),
+            **({"require_source_aspect": True} if seedream_output_size else {}),
             "resolution": payload.resolution,
             "aspect_ratio": payload.aspect_ratio,
             "quality": payload.quality,
@@ -30506,6 +30654,22 @@ async def _generate_canvas_video(payload: CanvasVideoRequest):
     except httpx.HTTPError as error:
         log_net_error(f"视频({provider['id']}) 网络/TLS错误 model={model}", error)
         raise HTTPException(502, f"请求{gateway_video.label(kind)}视频接口失败：{error}") from error
+
+
+class CanvasErrorTranslationRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/canvas-error-translation")
+def translate_canvas_error(payload: CanvasErrorTranslationRequest):
+    from canvas_error_translation import translate
+
+    try:
+        translated = translate(payload.text, Path(DATA_DIR) / "models" / "error-translation")
+    except Exception as error:
+        print(f"画布报错翻译失败（{type(error).__name__}）")
+        raise HTTPException(status_code=503, detail="本地翻译暂时不可用。") from error
+    return {"translation": translated}
 
 
 # --- Canvas LLM ---
@@ -38645,6 +38809,201 @@ async def purge_canvas(canvas_id: str):
 async def deepseek_harness_status():
     """Return local Harness availability without exposing keys or user data."""
     return await DEEPSEEK_HARNESS.status()
+
+
+def create_harness_image_mcp():
+    mcp = FastMCP(
+        "小美画布生成工具",
+        instructions=(
+            "当用户明确要求出图时，调用本服务的 generate_image，例如‘生成一只猫’、‘画一只猫’。"
+            "当用户明确要求根据文字生成视频时，调用 generate_video，例如‘生成一段猫在窗边晒太阳的视频’。"
+            "当用户要求把上传图或本对话生成的图片变成视频时，调用 xiaomei_image_to_video，让视频模型使用原图。"
+            "参考图有多张且用户未指明时，先问清要用第几张。找不到参考图时请用户重新上传。"
+            "直接传入用户要生成的内容，未指定平台或模型时留空。"
+            "仅分析图片或视频、写提示词、写脚本或讨论设计方案时继续文字对话。"
+            "请用工具返回的 Markdown 显示图片或打开历史记录播放视频。"
+            "工具失败或任务仍在排队时，说明实际状态，避免用命令、代码或字符画替代，也不要自动重复付费提交。"
+        ),
+        stateless_http=True,
+        json_response=True,
+    )
+    mcp.add_tool(
+        harness_generate_image,
+        name="generate_image",
+        description="使用小美画布已配置的图片模型生成一张新图。用户说‘生成一只猫’或‘画一只猫’时使用此工具。",
+        structured_output=False,
+    )
+    mcp.add_tool(
+        harness_generate_video,
+        name="generate_video",
+        description="使用小美画布已配置的视频模型，根据文字描述生成一段视频。支持指定秒数、宽高比和分辨率。",
+        structured_output=False,
+    )
+    return mcp
+
+
+async def serve_harness_image_mcp(scope, receive, send):
+    await scope["app"].state.harness_image_mcp(scope, receive, send)
+
+
+_app_lifespan = app.router.lifespan_context
+
+
+@asynccontextmanager
+async def harness_image_lifespan(application):
+    mcp = create_harness_image_mcp()
+    application.state.harness_image_mcp = mcp.streamable_http_app()
+    async with mcp.session_manager.run(), _app_lifespan(application) as state:
+        yield state
+
+
+app.router.lifespan_context = harness_image_lifespan
+app.mount("/api/harness/image", serve_harness_image_mcp)
+
+
+async def harness_generate_image(
+    prompt: str, ctx: Context, size: str = "1024x1024", provider: str = "", model: str = "",
+) -> list[TextContent | ImageContent]:
+    prompt, provider, model = prompt.strip(), provider.strip().lower(), model.strip()
+    if not prompt:
+        raise ToolError("请提供要生成的画面描述。")
+    catalog = [
+        item for item in await public_api_providers()
+        if item.get("enabled", True) and item.get("image_models")
+        and (not provider or item["id"] == provider)
+        and (not model or model in item["image_models"])
+    ]
+    online = [item for item in catalog if item.get("has_key") or item.get("has_wallet_key")]
+    local = [item for item in catalog if item not in online and provider_protocol(item) in {"codex", "gemini-cli", "jimeng"}]
+    image_provider = chat_image_requests.image_provider([*online, *local], provider, "")
+    if image_provider is None:
+        raise ToolError("找不到可用的图片模型。请在小美画布的 API 设置中启用生图平台并配置模型。")
+    model = model or image_provider["image_models"][0]
+    image_size = snap_size_to_multiple(chat_prompt_size_override(prompt, size) or size, 16)
+    try:
+        image_data, raw = await generate_ai_image(prompt, image_size, "", model, [], image_provider["id"])
+        url, recovery = await save_chat_delivery(image_provider, model, image_data, raw)
+    except HTTPException as exc:
+        raise ToolError(str(exc.detail)) from exc
+    except JimengPendingError as exc:
+        raise ToolError(jimeng_pending_payload(exc)["message"]) from exc
+    except httpx.HTTPStatusError as exc:
+        detail = friendly_image_error_detail(exc.response.text, image_size, model)
+        raise ToolError(detail or f"生图平台返回 HTTP {exc.response.status_code}。请检查平台状态。") from exc
+    except httpx.HTTPError as exc:
+        detail = friendly_image_network_error_detail(exc, image_provider.get("name") or image_provider["id"], model)
+        raise ToolError(detail) from exc
+    if not url:
+        raise ToolError(recovery["error"])
+
+    record = chat_image_history_record(prompt, [url], model, image_provider, image_size, raw_items=raw)
+    await asyncio.to_thread(save_chat_image_history, record)
+    request = ctx.request_context.request
+    origin = str(request.base_url).rstrip("/")
+    history = f"[打开生图历史]({origin}/static/history.html)"
+    image = f"![生成结果]({origin}{url})\n\n" if url.startswith(("/assets/", "/output/")) else ""
+    result = [TextContent(type="text", text=f"已生成图片并保存到小美画布。\n\n{image}{history}\n\n小美画布图片地址：{url}")]
+    preview = await asyncio.to_thread(harness_image_preview, url)
+    if preview is not None:
+        result.append(preview)
+    return result
+
+
+def harness_image_preview(url):
+    path = output_file_from_url(url)
+    if not path:
+        return None
+    try:
+        with Image.open(path) as original, BytesIO() as stream:
+            image = ImageOps.exif_transpose(original)
+            image.thumbnail((1024, 1024))
+            image.save(stream, format="WEBP", quality=88)
+            return ImageContent(type="image", mimeType="image/webp", data=base64.b64encode(stream.getvalue()).decode("ascii"))
+    except (OSError, ValueError, Image.DecompressionBombError):
+        logging.getLogger(__name__).debug("无法生成对话图片预览", exc_info=True)
+        return None
+
+
+async def harness_generate_video(
+    prompt: str, ctx: Context, duration: int = 5, aspect_ratio: str = "16:9",
+    resolution: str = "", provider: str = "", model: str = "",
+) -> str:
+    try:
+        return await run_harness_video(ctx.request_context.request, prompt, duration, aspect_ratio, resolution, provider, model)
+    except HTTPException as exc:
+        raise ToolError(str(exc.detail)) from exc
+
+
+async def run_harness_video(request, prompt, duration, aspect_ratio, resolution, provider, model, reference=None):
+    prompt, provider, model = prompt.strip(), provider.strip().lower(), model.strip()
+    if not prompt or len(prompt) > VIDEO_PROMPT_MAX_LENGTH:
+        raise HTTPException(400, f"请提供 1 至 {VIDEO_PROMPT_MAX_LENGTH} 字的视频画面描述。")
+    if not 1 <= duration <= 60:
+        raise HTTPException(400, "视频时长需在 1 至 60 秒之间，具体时长由所选模型支持的规格决定。")
+
+    providers = [
+        item for item in await public_api_providers()
+        if item.get("enabled", True) and item.get("video_models")
+        and (not provider or item["id"] == provider)
+        and (not model or model in item["video_models"])
+    ]
+    online = [
+        item for item in providers
+        if not is_jimeng_provider(item)
+        and item.get("has_wallet_key" if is_runninghub_provider(item) else "has_key")
+    ]
+    available = [*online, *(item for item in providers if is_jimeng_provider(item))]
+    video_provider = next((item for item in available if item.get("primary")), next(iter(available), None))
+    if video_provider is None:
+        raise HTTPException(400, "找不到可用的视频模型。请在小美画布的 API 设置中启用视频平台并配置模型。")
+    payload = CanvasVideoRequest(
+        prompt=prompt, provider_id=video_provider["id"], model=model or video_provider["video_models"][0],
+        duration=duration, aspect_ratio=aspect_ratio, resolution=resolution, history_source="chat",
+        images=[reference] if reference else [],
+    )
+    try:
+        result = await _generate_canvas_video(payload)
+    except JimengPendingError as exc:
+        return jimeng_pending_payload(exc)["message"]
+    if not (result.get("videos") or result.get("video_items")):
+        raise HTTPException(502, "视频任务结束，平台未返回可播放的视频。")
+
+    origin = str(request.base_url).rstrip("/")
+    return f"视频已生成，已写入小美画布的历史记录。\n\n[打开历史记录播放视频]({origin}/static/history.html)"
+
+
+@app.post("/api/harness/video/from-image")
+async def harness_image_to_video(
+    request: Request, prompt: str = Form(...), duration: int = Form(5), aspect_ratio: str = Form("16:9"),
+    resolution: str = Form(""), provider: str = Form(""), model: str = Form(""),
+    image: Optional[UploadFile] = File(None), image_url: str = Form(""),
+):
+    options = (request, prompt, duration, aspect_ratio, resolution, provider, model)
+    if image is None:
+        path = _resolve_local_media_address(image_url, allow_loopback=False)
+        if not path or not content_type_for_path(path).startswith("image/"):
+            raise HTTPException(400, "原图已移动或无法读取，请重新上传图片。")
+        reference = AIReference(url=image_url, name=Path(path).name, role="first_frame", kind="image")
+        return {"message": await run_harness_video(*options, reference=reference)}
+    if image_url:
+        raise HTTPException(400, "请选择一张参考图。")
+    content = await image.read(AI_REFERENCE_UPLOAD_MAX_BYTES + 1)
+    if not content or len(content) > AI_REFERENCE_UPLOAD_MAX_BYTES:
+        raise HTTPException(413, "参考图为空或超过 50 MB，请重新上传图片。")
+    try:
+        extension, content = await asyncio.to_thread(media_formats.image_snapshot, content, ".png", require_decodable=True)
+        if extension == ".svg":
+            raise ValueError("SVG attachment")
+    except ValueError as exc:
+        raise HTTPException(400, "无法读取参考图，请重新上传 PNG、JPEG 或 WebP 图片。") from exc
+    upload_dir, _ = output_storage("input")
+    os.makedirs(upload_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="harness-video-", dir=upload_dir) as directory:
+        file = Path(directory) / f"reference{extension}"
+        await asyncio.to_thread(file.write_bytes, content)
+        url = output_url_for(os.path.relpath(file, upload_dir), "input")
+        reference = AIReference(url=url, name=file.name, role="first_frame", kind="image")
+        return {"message": await run_harness_video(*options, reference=reference)}
 
 
 # --- GPT 对话 ---

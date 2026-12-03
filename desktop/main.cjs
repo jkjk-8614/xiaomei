@@ -7,6 +7,7 @@ const net = require('node:net');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const { DesktopUpdater, RELEASES_URL } = require('./updater.cjs');
 const { createDesktopUpdateFetch } = require('./update-network.cjs');
 const { DeepSeekHarnessUpdater, isNetworkError } = require('./deepseek-updater.cjs');
@@ -3392,7 +3393,7 @@ let xiaomeiMcpRefreshPending = false;
  * @returns {void}
  */
 function applyXiaomeiMcpServersChange() {
-  try { ensureDeepSeekHarnessProfile(); } catch {}
+  try { ensureDeepSeekHarnessProfile(LOCAL_ORIGIN); } catch {}
   if (!deepSeekHarnessVisible) {
     xiaomeiMcpRefreshPending = false;
     void refreshDeepSeekHarness().catch(() => {});
@@ -3492,7 +3493,7 @@ function mcpClientProfileRows(servers) {
   return rows;
 }
 
-function ensureDeepSeekHarnessProfile() {
+function ensureDeepSeekHarnessProfile(apiOrigin = '') {
   const packagedHarness = typeof PACKAGED_DEEPSEEK_HARNESS !== 'undefined' && PACKAGED_DEEPSEEK_HARNESS;
   const home = path.join(TEST_RUNTIME_DATA_ROOT, '.xiaomei-data', 'deepseek-harness');
   const profile = path.join(home, 'profiles', 'desktop');
@@ -3522,7 +3523,26 @@ function ensureDeepSeekHarnessProfile() {
   if (!skillRoots.length) skillRoots.push(path.join(PROJECT_ROOT, 'data', 'agent_skills').replace(/\\/g, '/'));
   const skillFingerprint = fingerprintDeepSeekSkills(skillRoots);
   const sessionRoot = path.join(home, 'sessions').replace(/\\/g, '/');
-  const mcpRows = mcpClientProfileRows(readXiaomeiMcpServers());
+  const servers = readXiaomeiMcpServers();
+  const mcpRows = mcpClientProfileRows(servers);
+  if (apiOrigin) {
+    let serverName = 'xiaomei_image';
+    for (let suffix = 2; servers.some(server => server.server_name === serverName); suffix++) {
+      serverName = `xiaomei_image_${suffix}`;
+    }
+    mcpRows.push(...mcpClientProfileRows([{
+      server_name: serverName,
+      transport: 'http',
+      url: `${apiOrigin}/api/harness/image/mcp`,
+    }]), '      toolCallTimeoutMs: 3700000',
+      '- insert:',
+      '  - id: xiaomei-image-video',
+      `    name: ${yamlScalar(pathToFileURL(path.join(__dirname, 'harness-image-video.cjs')).href)}`,
+      '    config:',
+      `      apiOrigin: ${yamlScalar(apiOrigin)}`,
+      `      imageTool: ${yamlScalar(`mcp__${serverName}__generate_image`)}`,
+    );
+  }
   const profilePatch = [
       // 可用模型全部来自小美画布；空配置也不能回退到官方独立凭证。
         "- id: llm-deepseek",
@@ -3945,7 +3965,7 @@ function chooseHarnessNode() {
 
 async function startDeepSeekHarness() {
   await refreshHarnessModelModalities().catch(() => {});
-  const profileState = ensureDeepSeekHarnessProfile();
+  const profileState = ensureDeepSeekHarnessProfile(LOCAL_ORIGIN);
   if (deepSeekHarnessReady && deepSeekHarnessProfileFingerprint === profileState.fingerprint) return deepSeekHarnessReady;
   if (deepSeekHarnessReady && deepSeekHarnessProfileFingerprint !== profileState.fingerprint) {
     terminateDeepSeekHarnessProcess(deepSeekHarnessProcess);
@@ -4175,6 +4195,18 @@ async function injectXiaomeiHarnessUi() {
       const state = ${bridgeState};
       // MCP 设置入口在侧栏底部，需要小美画布自己的地址才能回到主窗口。
       document.documentElement.setAttribute('data-xiaomei-origin', '${origin}');
+      if (!window.__xiaomeiHistoryLinkInstalled) {
+        window.__xiaomeiHistoryLinkInstalled = true;
+        document.addEventListener('click', event => {
+          const href = event.target instanceof Element ? event.target.closest('a[href]')?.href : '';
+          const historyUrl = document.documentElement.getAttribute('data-xiaomei-origin') + '/static/history.html';
+          if (href !== historyUrl) return;
+          // Forward history links to the desktop navigation bridge before Harness opens its browser tab.
+          event.preventDefault();
+          event.stopPropagation();
+          window.open(historyUrl, '_blank', 'noopener,noreferrer');
+        }, true);
+      }
       let bar = document.querySelector('[data-xiaomei-bridge]');
       if (!bar) {
         bar = document.createElement('div');
@@ -4306,7 +4338,7 @@ function navigateFromDeepSeekHarness(rawUrl) {
 
 async function refreshDeepSeekHarness() {
   await refreshHarnessModelModalities().catch(() => {});
-  const profileState = ensureDeepSeekHarnessProfile();
+  const profileState = ensureDeepSeekHarnessProfile(LOCAL_ORIGIN);
   const changed = deepSeekHarnessProfileFingerprint !== profileState.fingerprint;
   if (!deepSeekHarnessVisible) return { ok: true, visible: false, changed };
   // API 设置页可能会同时向多个 iframe 广播同一条消息；配置指纹未变时

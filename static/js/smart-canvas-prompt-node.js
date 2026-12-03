@@ -129,7 +129,7 @@
             const waiting = host.waiting(node.id);
             const status = waiting ? ['running', '等待上游节点完成']
                 : node.running ? ['running', isImageReverse(node) ? '正在反推，结果将写入输出提示词' : '正在运行，结果将写入输出提示词']
-                : node.promptRunError ? ['error', '运行失败：' + node.promptRunError]
+                : node.promptRunError ? ['error', '运行失败：' + host.errorText(node.promptRunError)]
                 : node.promptRunAt ? ['done', '已运行，结果已写入输出提示词'] : null;
             let message = panel.querySelector('.prompt-node-run-status');
             if (status) {

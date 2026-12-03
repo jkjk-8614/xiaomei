@@ -56,6 +56,53 @@ test('Agent user text height survives canvas clicks, zoom, vertical resizing and
     };
     await open();
     await expectHeight(350, 'loaded at 65%');
+    const serverUpdate = structuredClone(savedCanvas);
+    serverUpdate.nodes.push({id:'remote-prompt', type:'smart-prompt', x:1000, y:150, text:'其他人在另一个节点输入'});
+    const field = page.locator('.agent-user-prompt');
+    await field.click();
+    await page.keyboard.insertText('正在输入');
+    await field.evaluate(el => el.setSelectionRange(1, 3));
+    await page.evaluate(() => {
+        nodes.find(node => node.id === 'agent-height').outputText = '后台返回的新输出';
+        render({nodeIds:['agent-height']});
+    });
+    assert.deepEqual(await field.evaluate(el => [document.activeElement === el, el.selectionStart, el.selectionEnd]), [true, 1, 3]);
+    await page.keyboard.insertText('继续');
+    assert.equal(await field.inputValue(), '正继续入');
+    await page.evaluate(update => applyMergedServerCanvas(update), serverUpdate);
+    await page.locator('[data-id="remote-prompt"]').waitFor({state:'attached'});
+    assert.equal(await field.evaluate(el => document.activeElement === el), true, 'syncing another node keeps the active field');
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('。');
+    assert.equal(await page.evaluate(() => nodes.find(node => node.id === 'agent-height').userPrompt), '正继续入。');
+    await field.evaluate(el => el.blur());
+    await page.waitForFunction(() => document.querySelector('.agent-output-text').value === '后台返回的新输出');
+
+    const longPrompt = Array.from({length:100}, (_, index) => `第 ${index + 1} 行用于检验长文本选区和滚动`).join('\n');
+    await field.fill(longPrompt);
+    await field.press('Control+a');
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd]), [0, longPrompt.length]);
+    await field.evaluate(el => el.setSelectionRange(0, 0));
+    const setScroll = offset => field.evaluate(async (el, value) => {
+        el.scrollTop = value;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return el.scrollTop;
+    }, offset);
+    assert.equal(await setScroll(420), 420);
+    const fieldBox = await field.boundingBox();
+    await page.mouse.move(fieldBox.x + 45, fieldBox.y + fieldBox.height / 2);
+    await page.mouse.down();
+    try {
+        assert.equal(await setScroll(0), 420, 'a scroll jump while selecting text restores the previous position');
+        await page.mouse.move(1450, 500);
+    } finally {
+        await page.mouse.up();
+    }
+    assert.equal(await setScroll(0), 0, 'releasing the pointer outside the field ends the selection guard');
+    await field.hover();
+    await page.mouse.wheel(0, 220);
+    await page.waitForFunction(() => document.querySelector('.agent-user-prompt').scrollTop > 0);
+    assert.equal(await page.evaluate(() => viewport.scale), 0.65);
     const dragVertically = async delta => {
         const rect = await page.locator('.agent-user-prompt').boundingBox();
         const scale = await page.evaluate(() => viewport.scale);

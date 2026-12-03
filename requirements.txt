@@ -16,5 +16,6 @@ numpy
 opencv-contrib-python>=4.10,<4.12
 # 默认使用 CPU；NVIDIA 加速组件由 tools/install-windows-gpu-runtime.ps1 按需下载。
 onnxruntime==1.23.2
+sentencepiece==0.2.1
 # ComfyUI custom-node dependencies belong to its separate venv; pinned sources: comfy_node_registry.py.
 # See 交付文档/依赖与资源清单.md for installation and resource details.

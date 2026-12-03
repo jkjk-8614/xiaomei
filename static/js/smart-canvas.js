@@ -279,6 +279,7 @@ let pendingPortCreate = null;
 let promptOptimizeDraft = null;
 let saveTimer = null;
 let apiProviders = [];
+let seedream55Presets = null;
 let smartConfigReady = false;
 let comfyWorkflows = [];
 let comfyInstanceCount = 1;
@@ -565,10 +566,8 @@ const smartConnectionEraser = XiaomeiSmartConnectionEraser.create({
     canEdit:() => collabCanMutateCanvas(true),
     beforeStart() {
         closeCreateMenu();
+        finishCanvasPan();
         didPan = false;
-        panState = null;
-        shell.classList.remove('panning');
-        setSmartCanvasPanningMediaMode(false);
     },
     remove:removeSmartConnections,
 });
@@ -618,6 +617,7 @@ const promptNodeView = XiaomeiSmartPromptNode.create({
     scope:() => canvas,
     node:id => nodes.find(node => node.id === id),
     label:tr,
+    errorText:smartGenerationErrorText,
     prepare:preserveLegacyPromptInstruction,
     templateOpen:id => smartPromptLibrary.nodeId() === id,
     showTemplate:node => smartPromptLibrary.show('node', node.id, node.promptPresetId ? 'mine:' + node.promptPresetId : ''),
@@ -817,9 +817,9 @@ function smartCanvasNodeIntersectsBounds(node, bounds, rectCache=null){
     return rect.x < bounds.right && rect.x + rect.width > bounds.left
         && rect.y < bounds.bottom && rect.y + rect.height > bounds.top;
 }
-function smartCanvasRenderNodes(bounds=smartCanvasRenderBounds(), rectCache=null){
+function smartCanvasRenderNodes(bounds=smartCanvasRenderBounds(), rectCache=null, editingNodeId){
     const selected = new Set([
-        ...selectedNodeIds(), ...(dragState?.groupIds || []), dragState?.id
+        ...selectedNodeIds(), ...(dragState?.groupIds || []), dragState?.id, editingNodeId
     ].filter(Boolean));
     const visible = new Set(nodes.filter(node => {
         if(node.id === SMART_LOG_PREVIEW_NODE_ID || smartBatchIsHidden(node)) return false;
@@ -934,7 +934,7 @@ const SMART_STANDARD_RATIO_OPTIONS = [
     ['portrait43','3:4','竖图'], ['landscape43','4:3','横图'], ['story','9:16','竖屏'],
     ['wide','16:9','宽屏'], ['ultrawide','21:9','超宽'], ['ultratall','9:21','超竖']
 ];
-// 按模型保留可提交比例的校验；参数面板展示小美画布统一比例选项。
+// 每个模型系列的比例选项也用于校验已保存的参数。
 const SMART_GPT_RATIO_OPTIONS = [
     ['square','1:1','正方形'], ['wide','16:9','宽屏'], ['story','9:16','竖屏'],
     ['landscape43','4:3','横图'], ['portrait43','3:4','竖图'], ['landscape','3:2','横图'],
@@ -948,8 +948,8 @@ const SMART_GOOGLE_RATIO_OPTIONS = [
     ['ratio54','5:4','横图'], ['landscape81','8:1','超长横图'], ['story','9:16','竖屏'],
     ['wide','16:9','宽屏'], ['ultrawide','21:9','超宽']
 ];
-const RES_LONG_SIDE = { '1k':1536, '2k':2048, '4k':3840 };
-const RES_PIXEL_LIMIT = { '1k':1572864, '2k':4194304, '4k':8294400 };
+const RES_LONG_SIDE = { '1k':1536, '1.5k':2048, '2k':2048, '4k':3840 };
+const RES_PIXEL_LIMIT = { '1k':1572864, '1.5k':2359296, '2k':4194304, '4k':8294400 };
 const SMART_CUSTOM_IMAGE_MAX_EDGE = 8192;
 const GPT_IMAGE2_MAX_EDGE = 3840;
 const GPT_IMAGE2_MAX_PIXELS = 8294400;
@@ -2295,12 +2295,78 @@ function applyTheme(theme){
     document.body?.classList.toggle('theme-dark', dark);
     document.body?.classList.toggle('studio-theme-dark', dark);
 }
+function isRecentImageContentBlock(message){
+    return /\bcontent_blocked_24h\b|the same content was rejected by the upstream provider with http 451/i.test(message);
+}
+const smartCanvasErrorTranslations = new Map();
+let smartCanvasTranslationQueue = Promise.resolve();
+function smartCanvasErrorTranslation(reason){
+    const text = reason.slice(0, 4000);
+    const cached = smartCanvasErrorTranslations.get(text);
+    if(cached && cached.retryAt > Date.now()) return cached.translation;
+    if(smartCanvasErrorTranslations.size >= 512){
+        for(const [key, entry] of smartCanvasErrorTranslations){
+            if(!entry.pending){
+                smartCanvasErrorTranslations.delete(key);
+                break;
+            }
+        }
+        if(smartCanvasErrorTranslations.size >= 512) return '';
+    }
+    const entry = {translation:'正在翻译英文报错…', retryAt:Infinity, pending:true};
+    smartCanvasErrorTranslations.set(text, entry);
+    smartCanvasTranslationQueue = smartCanvasTranslationQueue.then(async () => {
+        try {
+            const response = await fetch('/api/canvas-error-translation', {
+                method:'POST',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({text}),
+                signal:AbortSignal.timeout(180000),
+            });
+            if(!response.ok) throw new Error('Translation unavailable');
+            const result = await response.json();
+            const translated = String(result?.translation || '').trim();
+            entry.translation = /\p{Script=Han}/u.test(translated) ? translated : '';
+        } catch(_) {
+            entry.translation = '';
+            entry.retryAt = Date.now() + 30000;
+        } finally {
+            entry.pending = false;
+            requestAnimationFrame(() => {
+                if(!canvas || window.StudioI18n?.lang?.() === 'en') return;
+                render();
+                if(smartLogModal?.classList.contains('open')) renderSmartCanvasLog();
+                const notice = toast._generationError;
+                if(notice?.canvasId === canvasId){
+                    const display = smartGenerationErrorText(notice.message).slice(0, 160);
+                    if(document.getElementById('toast').textContent !== display) toast(display);
+                }
+            });
+        }
+    });
+    return entry.translation;
+}
+function smartGenerationErrorText(error, options){
+    const message = String(error?.message || error || '');
+    if(isRecentImageContentBlock(message)) return tr('smart.imageContentBlocked');
+    if(window.StudioI18n?.lang?.() === 'en') return message;
+    return XiaomeiApiErrors.chineseError(message.trim(), {
+        ...options,
+        translate:options?.fallback === false ? undefined : smartCanvasErrorTranslation,
+    });
+}
 function toast(text, duration=1800){
     const el = document.getElementById('toast');
-    el.textContent = text;
+    delete toast._generationError;
+    el.textContent = smartGenerationErrorText(text, {fallback:false});
     el.classList.add('show');
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => el.classList.remove('show'), duration);
+}
+function toastGenerationError(error){
+    const message = error?.message || error || tr('smart.errRunFailed');
+    toast(smartGenerationErrorText(message).slice(0, 160));
+    toast._generationError = {message, canvasId};
 }
 async function ensureGenerationNotificationPermission(){
     const notifier = window.XiaomeiGenerationNotifications;
@@ -5703,12 +5769,26 @@ function parseRatioValue(value){
     const h = Number(parts[1]);
     return w > 0 && h > 0 ? w / h : 0;
 }
-function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSizeValue=''){
+function seedream55Sizes(config=settings, prefix=''){
+    return !prefix && isApiLikeEngine(config.engine) && config.apiKind !== 'video'
+        && seedream55Presets?.models?.includes(config.model) ? seedream55Presets.sizes : null;
+}
+function imagePresetResolutions(config=settings, prefix=''){
+    const sizes = seedream55Sizes(config, prefix);
+    return sizes ? [...Object.keys(sizes), '4k'] : ['1k','2k','4k'];
+}
+function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSizeValue='', modelSizes=null){
     if(resolutionValue === 'auto') return 'auto';
     if(resolutionValue === 'custom') return String(customSizeValue || '').trim();
     const resolutionKey = resolutionValue || '1k';
-    if(ratioValue === 'custom' || ratioValue === 'source'){
-        const parsed = parseRatioValue(customRatioValue);
+    const presets = modelSizes?.[resolutionKey];
+    const presetRatio = SMART_RATIO_VALUE_MAP[ratioValue || 'square'];
+    const parsed = parseRatioValue(presetRatio || customRatioValue);
+    if(presets && ratioValue !== 'source'){
+        const matched = presets[presetRatio] || (parsed && Object.entries(presets).find(([label]) => parseRatioValue(label) === parsed)?.[1]);
+        if(matched) return matched;
+    }
+    if(ratioValue === 'custom' || ratioValue === 'source' || presets){
         const longSide = RES_LONG_SIDE[resolutionKey] || 1024;
         if(parsed){
             const pixelLimit = RES_PIXEL_LIMIT[resolutionKey] || (longSide * longSide);
@@ -5729,6 +5809,7 @@ function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSi
     }
     const extendedSize = SMART_EXTENDED_SIZE_MAP[ratioValue]?.[resolutionKey];
     if(extendedSize) return extendedSize;
+    if(presets) return presets['1:1'];
     const ratioKey = ratioValue && SIZE_MAP[ratioValue] ? ratioValue : 'square';
     return SIZE_MAP[ratioKey]?.[resolutionKey] || SIZE_MAP.square[resolutionKey] || SIZE_MAP.square['1k'];
 }
@@ -5784,6 +5865,7 @@ function normalizeApiSizeSettings(prefix=''){
     const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && isGptImageAutoSizeModel(settings.model);
     if(!settings[resKey]) settings[resKey] = allowAuto ? defaultSmartApiResolution(settings.model) : '1k';
     if(!allowAuto && settings[resKey] === 'auto') settings[resKey] = '1k';
+    if(smartConfigReady && settings[resKey] === '1.5k' && !seedream55Sizes(settings, prefix)) settings[resKey] = '2k';
     if(settings[resKey] === 'auto' && !settings[ratioKey]) settings[ratioKey] = 'square';
     if(!prefix && settings.engine === 'api' && settings.apiKind !== 'video'
         && !['custom','source'].includes(settings[ratioKey])
@@ -6033,7 +6115,6 @@ function renderApiParams(){
     if(!settings.provider_id || !providers.some(p => p.id === settings.provider_id)) settings.provider_id = providers[0]?.id || '';
     const models = filterJimengImageModels(providerImageModels(settings.provider_id));
     if(!settings.model || !models.includes(settings.model)) settings.model = models[0] || '';
-    // 切换平台/模型时保留用户已选的分辨率（记忆），normalizeApiSizeSettings 只会修正非法的 auto。
     normalizeApiSizeSettings('');
     const jimengUpscale = isJimengImageProvider(settings.provider_id) && settings.imageOperation === 'upscale';
     const jimengModelNote = isJimengImageProvider(settings.provider_id) && !jimengUpscale
@@ -6134,7 +6215,7 @@ function renderSizeControls(prefix='', includeSource=false){
         ...smartRatioOptions(prefix, includeSource).map(([value, label]) => [value, label]),
         ['custom', tr('canvas.custom') || '自定义']
     ];
-    const resolutionOptions = (!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k','custom'] : ['1k','2k','4k','custom'];
+    const resolutionOptions = [...(!prefix && settings.engine === 'api' ? ['auto'] : []), ...imagePresetResolutions(settings, prefix), 'custom'];
     return `<select data-param="${resKey}">
             ${resolutionOptions.map(v => optionHtml(v, v === 'auto' ? '自动' : (v === 'custom' ? (tr('canvas.custom') || '自定义') : v.toUpperCase()), settings[resKey] || (prefix ? '1k' : defaultSmartApiResolution(settings.model)))).join('')}
         </select>
@@ -6336,7 +6417,7 @@ function renderRatioControl(prefix='', includeSource=false){
 }
 function renderResolutionControl(prefix=''){
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
-    const options = (!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k','custom'] : ['1k','2k','4k','custom'];
+    const options = [...(!prefix && settings.engine === 'api' ? ['auto'] : []), ...imagePresetResolutions(settings, prefix), 'custom'];
     const current = settings[resKey] || ((!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model) : '1k');
     const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && isGptImageAutoSizeModel(settings.model);
     return `<div class="smart-control resolution-control">
@@ -6367,9 +6448,13 @@ function seedCustomRatioPicker(prefix=''){
     const ratioValueKey = prefix ? `${prefix}CustomRatio` : 'customRatio';
     const ratioWidthKey = prefix ? `${prefix}CustomRatioWidth` : 'customRatioWidth';
     const ratioHeightKey = prefix ? `${prefix}CustomRatioHeight` : 'customRatioHeight';
+    const resolutions = imagePresetResolutions(settings, prefix);
+    const resolution = resolutions.includes(settings[resKey]) ? settings[resKey] : '1k';
     if(!settings[ratioWidthKey] || !settings[ratioHeightKey]){
-        const resolution = ['1k','2k','4k'].includes(settings[resKey]) ? settings[resKey] : '1k';
-        const parsed = parseSizeValue(apiImageSize(settings[ratioKey] || 'square', resolution, settings[ratioValueKey] || '', ''));
+        const modelSizes = seedream55Sizes(settings, prefix);
+        const ratio = settings[ratioKey] || 'square';
+        const knownRatio = modelSizes && SMART_RATIO_VALUE_MAP[ratio];
+        const parsed = parseSizeValue(knownRatio ? knownRatio.replace(':','x') : apiImageSize(ratio, resolution, settings[ratioValueKey], '', modelSizes));
         if(parsed){
             const divisor = gcdInt(parsed.width, parsed.height);
             settings[ratioWidthKey] = Math.max(1, Math.round(Number(parsed.width) / divisor));
@@ -6381,7 +6466,7 @@ function seedCustomRatioPicker(prefix=''){
     }
     settings[ratioValueKey] = `${settings[ratioWidthKey]}:${settings[ratioHeightKey]}`;
     settings[ratioKey] = 'custom';
-    if(!['1k','2k','4k'].includes(settings[resKey])) settings[resKey] = '1k';
+    settings[resKey] = resolution;
 }
 function sizePickerLabel(prefix=''){
     const scope = sizePickerScope(prefix);
@@ -6417,7 +6502,8 @@ function formatGenerationSize(size){
 }
 function mappedGenerationSize(resolution, ratio, prefix=''){
     if(!parseRatioValue(ratio)) return '';
-    const size = apiImageSize('custom', resolution, ratio);
+    const selectedRatio = settings[prefix ? `${prefix}Ratio` : 'ratio'];
+    const size = apiImageSize(selectedRatio === 'source' ? 'source' : 'custom', resolution, ratio, '', seedream55Sizes(settings, prefix));
     return formatGenerationSize(!prefix && isGptImageAutoSizeModel(settings.model) ? normalizeGptImage2Size(size) : size);
 }
 function generationSettingsSummary(prefix=''){
@@ -6442,7 +6528,7 @@ function renderGenerationSettingsControl(prefix='', includeSource=false){
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
     const customRatioKey = prefix ? `${prefix}CustomRatio` : 'customRatio';
     if(settings[ratioKey] === 'source') applySourceRatioToSettings(prefix);
-    const options = (!prefix && settings.engine === 'api') ? ['auto','1k','2k','4k'] : ['1k','2k','4k'];
+    const modelSizes = seedream55Sizes(settings, prefix);
     const currentRes = settings[resKey] || ((!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model) : '1k');
     const currentRatio = settings[ratioKey] || 'square';
     const currentCustomRatio = settings[customRatioKey] || (currentRatio === 'source' ? sourceImageRatioLabel(prefix) : '');
@@ -6473,7 +6559,7 @@ function renderGenerationSettingsControl(prefix='', includeSource=false){
         opaque:tr('smart.backgroundOpaque'),
         transparent:tr('smart.backgroundTransparent'),
     };
-    const resolutionChoices = options.filter(value => value !== 'auto' || allowAuto);
+    const resolutionChoices = [...(allowAuto ? ['auto'] : []), ...imagePresetResolutions(settings, prefix)];
     if(!prefix && isApiLikeEngine(settings.engine)) resolutionChoices.push('custom');
     const customWidthKey = prefix ? `${prefix}CustomWidth` : 'customWidth';
     const customHeightKey = prefix ? `${prefix}CustomHeight` : 'customHeight';
@@ -6502,8 +6588,9 @@ function renderGenerationSettingsControl(prefix='', includeSource=false){
                         ${resolutionChoices.map(value => {
                             const label = {auto:'自动', custom:'自定义尺寸'}[value] || value.toUpperCase();
                             const preset = value !== 'auto' && value !== 'custom';
-                            const size = preset ? apiImageSize(currentRatio, value, currentCustomRatio) : '';
-                            const hint = preset && showMappedSizes ? `<small data-mapped-resolution="${value}">${escapeHtml(mappedGenerationSize(value, currentCustomRatio, prefix))}</small>` : '';
+                            const size = preset ? apiImageSize(currentRatio, value, currentCustomRatio, '', modelSizes) : '';
+                            const hint = preset && showMappedSizes ? `<small data-mapped-resolution="${value}">${escapeHtml(mappedGenerationSize(value, currentCustomRatio, prefix))}</small>`
+                                : modelSizes?.[value]?.[SMART_RATIO_VALUE_MAP[currentRatio]] ? `<small>${escapeHtml(size.replace('x','×'))}</small>` : '';
                             return `<button type="button" class="generation-settings-choice ${value === currentRes ? 'active' : ''}" data-smart-param="${resKey}" data-smart-value="${value}" aria-pressed="${value === currentRes}"${size && !hint ? ` title="${escapeAttr(size)}"` : ''}><strong>${label}</strong>${hint}</button>`;
                         }).join('')}
                     </div>
@@ -7018,7 +7105,7 @@ function setSmartSizeScope(prefix, scope){
     } else if(scope === 'custom'){
         seedCustomRatioPicker(prefix);
     } else {
-        if(!['1k','2k','4k'].includes(settings[resolution])) settings[resolution] = sizePickerDefaultResolution(prefix);
+        if(!imagePresetResolutions(settings, prefix).includes(settings[resolution])) settings[resolution] = sizePickerDefaultResolution(prefix);
         if(!settings[ratio] || settings[ratio] === 'custom') settings[ratio] = 'square';
     }
     persistActiveSmartSettings();
@@ -7031,6 +7118,7 @@ async function loadConfig(){
     try {
         const cfg = await fetch('/api/config', {cache:'no-store'}).then(r => r.json());
         apiProviders = Array.isArray(cfg.api_providers) ? cfg.api_providers : [];
+        seedream55Presets = cfg.seedream_55_presets || null;
         smartReferenceImageLimits = cfg.reference_image_limits || {default:20,models:{}};
         smartConfigReady = true;
         window.dispatchEvent(new CustomEvent('smart-canvas-config-ready', {detail:{providers:apiProviders}}));
@@ -7460,7 +7548,7 @@ function mergeSmartNode(local, remote){
         ? completeSmartNodeWithImages(merged, images)
         : merged;
 }
-function mergeSmartNodeLists(localNodes, remoteNodes){
+function mergeSmartNodeLists(localNodes, remoteNodes, editingNodeId){
     const localById = new Map((localNodes || []).map(n => [n.id, n]));
     const remoteById = new Map((remoteNodes || []).map(n => [n.id, n]));
     const order = [];
@@ -7472,6 +7560,9 @@ function mergeSmartNodeLists(localNodes, remoteNodes){
         const remote = remoteById.get(id);
         if(local && !remote) return local;     // 仅本地存在：保留（我新建的节点；对方删了也宁可复活也不丢结果）
         if(remote && !local) return remote;     // 仅对方存在：加入对方新建的节点
+        // 其他节点同步时，保留当前字段绑定的节点和尚未保存的文字。
+        if(id === editingNodeId && collabCanEditNode(id, true)
+            && collabNodeSignature(remote) === collabNodeSnapshot.get(id)?.signature) return local;
         const node = mergeSmartNode(local, remote);
         if(local?.imageLayerTaskIds || remote?.imageLayerTaskIds){
             node.imageLayerHiddenJobIds = [...new Set([...(local.imageLayerHiddenJobIds || []), ...(remote.imageLayerHiddenJobIds || [])])];
@@ -7554,7 +7645,7 @@ function applyMergedServerCanvas(serverCanvas){
         if(migrateInvalidImageTaskRecoveries(node)) cleanedInvalidRecoveries = true;
         return node;
     }).filter(Boolean);
-    const mergedNodes = mergeSmartNodeLists(nodes, remoteNodes);
+    const mergedNodes = mergeSmartNodeLists(nodes, remoteNodes, focusedSmartNodeTextCard()?.dataset.id);
     const nodeIds = new Set(mergedNodes.map(n => n.id));
     nodes = preserveSmartBatchPromptRequests(mergedNodes);
     canvas.connections = mergeSmartConnections(
@@ -10387,6 +10478,7 @@ function renderSmartCanvasLog(){
         const backend = req.workflow_json || req.workflow || req.provider_id || req.providerId || req.backend || '';
         const logId = String(log.id || '');
         const sizeSummary = smartLogSizeSummary(log, outputs);
+        const displayError = smartGenerationErrorText(log.error);
         const subParts = [
             date,
             `${window.StudioI18n?.lang() === 'en' ? 'outputs' : '输出'} ${outputs.length}`,
@@ -10403,7 +10495,7 @@ function renderSmartCanvasLog(){
                     <span class="log-chip">${escapeHtml(formatRunDuration(log.runMs || 0))}</span>
                 </div>
                 <div class="log-subline">${subParts.map(part => `<span title="${escapeAttr(part)}">${escapeHtml(part)}</span>`).join('')}</div>
-                ${log.error ? `<div class="log-error" title="${escapeAttr(log.error)}" data-error="${escapeAttr(log.error)}">${escapeHtml(log.error)}</div>` : ''}
+                ${displayError ? `<div class="log-error" title="${escapeAttr(displayError)}" data-error="${escapeAttr(log.error)}">${escapeHtml(displayError)}</div>` : ''}
                 <div class="log-prompt" title="${escapeAttr(log.prompt || tr('canvas.noPromptMeta'))}" data-prompt="${escapeAttr(log.prompt || '')}">${escapeHtml(log.prompt || tr('canvas.noPromptMeta'))}</div>
                 ${logId && !sharedCanvasReadOnly ? `<div class="log-actions">
                     <button type="button" data-log-delete="record"><i data-lucide="trash-2"></i><span>删日志</span></button>
@@ -11298,7 +11390,8 @@ function smartLoopBatchImageSettings(node){
     const ratios = smartRatioOptions('', false, next);
     if(!['custom','source'].includes(next.ratio) && !ratios.some(([value]) => value === next.ratio)) next.ratio = 'square';
     const allowAuto = isGptImageAutoSizeModel(next.model);
-    if(!['auto','1k','2k','4k','custom'].includes(next.resolution) || (next.resolution === 'auto' && !allowAuto)) next.resolution = defaultSmartApiResolution(next.model);
+    if(next.resolution === '1.5k' && smartConfigReady && !seedream55Sizes(next)) next.resolution = '2k';
+    if(!['auto','1k','1.5k','2k','4k','custom'].includes(next.resolution) || (next.resolution === 'auto' && !allowAuto)) next.resolution = defaultSmartApiResolution(next.model);
     if(next.ratio === 'custom' && next.resolution !== 'custom'){
         const [ratioWidth, ratioHeight] = String(next.customRatio || '').split(':');
         const width = Number(next.customRatioWidth || ratioWidth), height = Number(next.customRatioHeight || ratioHeight);
@@ -11337,7 +11430,7 @@ function smartLoopBatchImageSettingsHtml(node){
     const ratios = [...smartRatioOptions('', false, current), ['custom','自定义比例']];
     if(current.ratio === 'source') ratios.push(['source',tr('smart.imageRatio')]);
     const allowAuto = isGptImageAutoSizeModel(current.model);
-    const resolutions = [...(allowAuto ? ['auto','1k','2k','4k'] : ['1k','2k','4k']), 'custom'];
+    const resolutions = [...(allowAuto ? ['auto'] : []), ...imagePresetResolutions(current), 'custom'];
     const qualityLabels = {auto:tr('smart.qualityAuto'), low:tr('smart.qualityLow'), medium:tr('smart.qualityMid'), high:tr('smart.qualityHigh')};
     if(isGptImage25Model(current.model)) Object.assign(qualityLabels, {xhigh:tr('smart.qualityXhigh'), max:tr('smart.qualityMax')});
     const qualityOptions = imageModelSupportsQuality(current)
@@ -12197,7 +12290,7 @@ function smartBatchOverviewHtml(node, state){
         const paint = targets.find(item => Number(item.batchDetailScreenIndex) === index + 1);
         const result = paint && nonPreviewOutputImages(paint.images || []).find(img => img.url);
         const busy = smartBatchScreenInFlight(node, paint);
-        const error = paint?.runError ? String(paint.runError.message || paint.runError) : '';
+        const error = smartGenerationErrorText(paint?.runError);
         const canResume = batchImageTasksToResume(paint).length > 0;
         const cancelled = !busy && !result && paint?.batchGenerationCancelled;
         const cardState = error ? 'failed' : busy ? 'running' : result ? 'done' : cancelled ? 'cancelled' : 'pending';
@@ -12487,7 +12580,7 @@ async function runSmartBatchScreen(loop, index){
         if(!canResume) applySmartLoopBatchImageSettings(loop, [paint]);
         await runLoopRoundIntoSlot(loop, paint, paint, {index:index + 1, total:smartLoopCount(loop), nodeId:loop.id, batchConcurrency:smartLoopPairedPromptValues(loop).length, forceWorkflow:true, runState, roundOutputs:new Map()});
     } catch(error){
-        if(!error?.smartCascadeStopped) toast(error.message || '当前屏生成失败，请重试');
+        if(!error?.smartCascadeStopped) toastGenerationError(error.message || '当前屏生成失败，请重试');
     }
     finally {
         runState.screenRuns.delete(paint.id);
@@ -12957,6 +13050,11 @@ function smartRatioOptions(prefix='', includeSource=false, sourceSettings=settin
     return result;
 }
 function smartRatioPickerOptions(prefix='', includeSource=false){
+    const model = String(settings.model || '').trim();
+    if(!prefix && settings.engine === 'api' && settings.apiKind !== 'video'
+        && /(?:^|\/)(?:gemini-)?nano-banana-2[.-]1(?:$|[-_/])/i.test(model)){
+        return smartRatioOptions(prefix, includeSource);
+    }
     const supportedValues = new Set(smartRatioOptions(prefix, false).map(([value]) => value));
     const result = SMART_STANDARD_RATIO_OPTIONS.filter(([value]) => supportedValues.has(value)).map(item => [...item]);
     if(includeSource) result.push(['source', sourceImageRatioLabel(prefix) || tr('smart.imageRatio'), '适配输入']);
@@ -13863,6 +13961,7 @@ function nodeBodyHtml(node, layout){
 }
 function generationFailedBodyHtml(node, layout){
     const message = String(node?.runError || tr('smart.errRunFailed') || '生成失败');
+    const displayMessage = smartGenerationErrorText(message);
     const cancelled = /已取消|已停止本地等待|已停止接收本地结果/.test(message);
     const model = isSmartComfyWorkflowNode(node)
         ? String(node.workflowTitle || node.runSettings?.comfyWorkflow || 'ComfyUI 工作流').trim()
@@ -13878,8 +13977,8 @@ function generationFailedBodyHtml(node, layout){
         <div class="generation-failed-icon"><i data-lucide="circle-x"></i></div>
         <div class="generation-failed-title">${canResume ? '结果待查询' : cancelled ? '已取消' : '生成失败'}</div>
         ${model ? `<div class="generation-failed-model">${escapeHtml(model)}</div>` : ''}
-        <div class="generation-failed-message" title="${escapeAttr(message)}">${escapeHtml(message)}</div>
-        <div class="generation-failed-hint">${canResume ? '本地服务恢复后，可以继续查询原任务' : recoveryId ? '可先恢复已扣费结果，避免重复提交' : cancelled ? '可修改参数后重新生成' : canRetryInPlace ? '可修改参数后重新生成，结果会更新到当前节点' : '失败结果已保留，可修改参数后重新运行'}</div>
+        <div class="generation-failed-message" title="${escapeAttr(displayMessage)}">${escapeHtml(displayMessage)}</div>
+        <div class="generation-failed-hint">${canResume ? '本地服务恢复后，可以继续查询原任务' : recoveryId ? '可先恢复已扣费结果，避免重复提交' : isRecentImageContentBlock(message) ? escapeHtml(tr('smart.imageContentBlockedHint')) : cancelled ? '可修改参数后重新生成' : canRetryInPlace ? '可修改参数后重新生成，结果会更新到当前节点' : '失败结果已保留，可修改参数后重新运行'}</div>
         ${recoveryId ? `<button class="jimeng-pending-query" type="button" data-image-result-recovery="${escapeAttr(node.id)}" data-recovery-id="${escapeAttr(recoveryId)}"><i data-lucide="archive-restore"></i><span>重试取图</span></button>` : ''}
         ${canRetryInPlace ? `<button class="jimeng-pending-query" type="button" data-image-rerun="${escapeAttr(node.id)}"><i data-lucide="refresh-cw"></i><span>${canResume ? '查询原任务' : '重新生成'}</span></button>` : ''}
         ${quotaFallback ? `<button class="jimeng-pending-query" type="button" data-image-quota-retry="${escapeAttr(node.id)}" data-fallback-resolution="${escapeAttr(quotaFallback)}"><i data-lucide="refresh-cw"></i><span>改用${escapeHtml(quotaFallback.toUpperCase())}重试</span></button>` : ''}
@@ -13924,7 +14023,7 @@ async function retryFailedImageGeneration(nodeId){
         try {
             await runLoopRoundIntoSlot(detailOwner, node, node, context);
         } catch(error) {
-            toast((error?.message || tr('smart.errRunFailed')).slice(0, 160));
+            toastGenerationError(error);
         } finally {
             render();
             scheduleSave();
@@ -13939,18 +14038,21 @@ function imageResolutionFallback(node, message=''){
     // “请求过于频繁”文案；降级是用户主动点击，不会在后台自动重发。
     const isQuotaOrLimit = /insufficient[_ ]user[_ ]quota|quota\s*(exceeded|exhausted)|resource[_ ]exhausted|额度|配额|余额|预扣费|billing|请求过于频繁|rate\s*limit|too many requests|\b429\b/.test(text);
     if(!isQuotaOrLimit) return '';
-    const current = String(node?.runSettings?.resolution || '').toLowerCase();
-    if(current === '4k') return '2k';
-    if(current === '2k') return '1k';
-    return '';
+    return lowerImagePresetResolution(node?.runSettings);
+}
+function lowerImagePresetResolution(runSettings){
+    if(!runSettings) return '';
+    const presets = imagePresetResolutions(runSettings);
+    const current = String(runSettings.resolution || '').toLowerCase();
+    return presets[presets.indexOf(current) - 1] || '';
 }
 async function retryImageWithLowerResolution(nodeId, requestedResolution=''){
     const node = nodes.find(item => item.id === nodeId);
     if(!node || smartNodeInFlight(node)) return;
     const current = String(node.runSettings?.resolution || '').toLowerCase();
-    const fallback = ['1k','2k','4k'].includes(String(requestedResolution).toLowerCase())
+    const fallback = imagePresetResolutions(node.runSettings || settings).includes(String(requestedResolution).toLowerCase())
         ? String(requestedResolution).toLowerCase()
-        : (current === '4k' ? '2k' : current === '2k' ? '1k' : '');
+        : lowerImagePresetResolution(node.runSettings);
     if(!fallback || fallback === current){
         toast('当前分辨率没有可用的自动降级选项，请修改参数后重试');
         return;
@@ -15600,7 +15702,7 @@ function nodeRunElapsedMs(node){
 function runTimePillHtml(node){
     if(!node) return '';
     const feedback = smartNodeRunFeedback(node);
-    return `<span class="run-time-pill" data-run-timer="${escapeAttr(node.id)}" data-run-phase="${feedback.phase}" title="${escapeAttr(node.type === 'smart-prompt' ? node.promptRunError || '' : node.runError || '')}" role="status" ${feedback.phase === 'idle' ? 'hidden' : ''}>
+    return `<span class="run-time-pill" data-run-timer="${escapeAttr(node.id)}" data-run-phase="${feedback.phase}" title="${escapeAttr(smartGenerationErrorText(node.type === 'smart-prompt' ? node.promptRunError : node.runError))}" role="status" ${feedback.phase === 'idle' ? 'hidden' : ''}>
         <span class="run-time-pill-spinner" aria-hidden="true"></span>
         <span class="run-time-pill-label">${feedback.label}</span>
         <span class="run-time-pill-separator" aria-hidden="true">·</span>
@@ -15660,7 +15762,7 @@ function refreshRunTimerPills(){
         const feedback = smartNodeRunFeedback(node);
         el.hidden = feedback.phase === 'idle';
         if(el.dataset.runPhase !== feedback.phase) el.dataset.runPhase = feedback.phase;
-        el.title = String(node.type === 'smart-prompt' ? node.promptRunError || '' : node.runError || '');
+        el.title = smartGenerationErrorText(node.type === 'smart-prompt' ? node.promptRunError : node.runError);
         const label = el.querySelector('.run-time-pill-label');
         if(label && label.textContent !== feedback.label) label.textContent = feedback.label;
         const value = el.querySelector('.run-time-pill-value');
@@ -15688,6 +15790,11 @@ function refreshRunTimerPills(){
 }
 // Keep unchanged node DOM and decoded previews in place when a task updates one node.
 const smartRenderedNodeMarkup = new Map();
+function focusedSmartNodeTextCard(){
+    const field = document.activeElement;
+    return field?.matches('textarea, [contenteditable="true"], .prompt-find-input')
+        ? field.closest('.image-node') : null;
+}
 function render(options={}){
     paintInputRefDragCancel?.();
     closeSmartBatchSelectMenu();
@@ -15706,7 +15813,8 @@ function render(options={}){
     ensureSharedEditorInitialSelection();
     const renderBounds = smartCanvasRenderBounds();
     const rectCache = new Map();
-    const renderNodes = smartCanvasRenderNodes(renderBounds, rectCache);
+    const activeTextCard = focusedSmartNodeTextCard();
+    const renderNodes = smartCanvasRenderNodes(renderBounds, rectCache, activeTextCard?.dataset.id);
     const mediaNodes = new Map(nodes.map(node => [node.id, node]));
     const findMediaNode = id => mediaNodes.get(id);
     smartNodeMedia.rememberActivations(findMediaNode);
@@ -15880,12 +15988,11 @@ function render(options={}){
         const existing = existingNodeEls.get(entry.node.id);
         const previous = smartRenderedNodeMarkup.get(entry.node.id);
         if(dirtyNodeIds && existing?.isConnected && !dirtyNodeIds.has(String(entry.node.id))) return false;
-        // 保留正在输入的提示词 DOM，直到焦点离开节点，避免打断选区和中文输入法。
-        if(existing?.isConnected && existing === activeNodeEl && entry.node.type === 'smart-prompt'
-            && previous?.node === entry.node && previous.html !== entry.html
-            && document.activeElement?.matches('textarea.prompt-node-control, .prompt-find-input')){
-            existing.dataset.promptRenderDeferred = '1';
-            promptNodeView.refreshRunControls(existing, entry.node);
+        // 编辑期间保留文本控件、选区和中文输入法状态。
+        if(existing && existing === activeTextCard && previous?.node === entry.node && previous.html !== entry.html
+            && collabCanEditNode(entry.node.id, true)){
+            existing.dataset.textRenderDeferred = '1';
+            if(entry.node.type === 'smart-prompt') promptNodeView.refreshRunControls(existing, entry.node);
             return false;
         }
         return !existing?.isConnected || previous?.node !== entry.node || previous.html !== entry.html;
@@ -15910,7 +16017,6 @@ function render(options={}){
         if(existing?.isConnected) smartNodeMedia.reuse(existing, fresh);
         // 保留节点外壳，避免图片节点在状态同步、图片尺寸测量或任务轮询时
         // 先消失再重新插入。仅重建其内部内容，并把已解码的媒体元素移回去。
-        // 活动提示词控件的刷新已在上方延后。
         if(existing?.isConnected && existing !== activeNodeEl){
             const isDraggedExisting = Boolean(
                 dragState
@@ -15919,7 +16025,7 @@ function render(options={}){
             const dragWillChange = isDraggedExisting ? existing.style.willChange : '';
             existing.className = fresh.className;
             existing.style.cssText = fresh.style.cssText;
-            delete existing.dataset.promptRenderDeferred;
+            delete existing.dataset.textRenderDeferred;
             if(isDraggedExisting) existing.style.willChange = dragWillChange;
             existing.replaceChildren(...fresh.childNodes);
             nextNodeEls.set(entry.node.id, existing);
@@ -15933,7 +16039,7 @@ function render(options={}){
         if(!nextNodeEls.has(id)) smartRenderedNodeMarkup.delete(id);
     }
     nodeHtmlEntries.forEach(entry => {
-        if(nextNodeEls.get(entry.node.id)?.dataset.promptRenderDeferred !== '1'){
+        if(nextNodeEls.get(entry.node.id)?.dataset.textRenderDeferred !== '1'){
             smartRenderedNodeMarkup.set(entry.node.id, {node:entry.node, html:entry.html});
         }
     });
@@ -15967,7 +16073,7 @@ function render(options={}){
         const next = nextNodeEls.get(entry.node.id);
         if(!next) return;
         // 只有顺序真正变化时才移动节点，普通重绘不制造额外的 remove/add mutation。
-        if(next !== nextSibling) world.insertBefore(next, nextSibling);
+        if(next !== nextSibling && next !== activeTextCard) world.insertBefore(next, nextSibling);
         nextSibling = next.nextSibling;
     });
     comfyNodeScrollTops.forEach((scrollTop, id) => {
@@ -21091,7 +21197,7 @@ function sizeForRun(config=settings){
     const requested = config.resolution || preferred;
     const resolution = requested === 'auto' && gpt ? preferred : requested;
     const customSize = resolution === 'custom' ? config.customSize || customImageOutputSize(config) : '';
-    const size = apiImageSize(config.ratio || 'square', resolution, config.customRatio, customSize) || '1024x1024';
+    const size = apiImageSize(config.ratio || 'square', resolution, config.customRatio, customSize, seedream55Sizes(config)) || '1024x1024';
     return gpt ? normalizeGptImage2Size(size) : size;
 }
 function customImageOutputSize(config){
@@ -21126,6 +21232,7 @@ function validateCustomImageOutputSize(config){
     }
 }
 function imageRequestDimensions(config, exactSize=false){
+    if(config.resolution === '1.5k' && !seedream55Sizes(config)) config = {...config, resolution:'2k'};
     const gif = usesSmartGifOutput(config);
     const outpaint = config.outpaintMode === true && config.outpaintPreserve && typeof config.outpaintPreserve === 'object';
     const result = {
@@ -21138,7 +21245,7 @@ function imageRequestDimensions(config, exactSize=false){
         const outputSize = customImageOutputSize(config);
         if(outputSize) result.output_size = outputSize;
     }
-    if(!gif && !outpaint && ['1k','2k','4k'].includes(config.resolution)) result.resolution = config.resolution;
+    if(!gif && !outpaint && imagePresetResolutions(config).includes(config.resolution)) result.resolution = config.resolution;
     return result;
 }
 function displayBoxFromNaturalSize(size){
@@ -23794,7 +23901,7 @@ function finishSmartCascade(runState){
     render();
 }
 function notifyCascadeError(error){
-    toast(error?.smartCascadeStopped ? '已停止一键运行' : (error?.message || tr('smart.errRunFailed')).slice(0, 160));
+    toastGenerationError(error?.smartCascadeStopped ? '已停止一键运行' : error);
 }
 function recordCascadeRoundFailure(node, error){
     if(node && nodes.includes(node) && !node.runError) markSmartNodeFailed(node, error?.message || tr('smart.errRunFailed'));
@@ -24552,7 +24659,7 @@ async function runGenerationDirect(referenceMode='default', referenceOverride=nu
         markSmartNodeFailed(pendingNode, e.message || tr('smart.errRunFailed'));
         if(extracted) restoreFromExtraction(node, extracted);
         if(!e?.smartGenerationLogged) addSmartGenerationLog({run:runLog, outputs:[], runMs:nowMs() - runLogStart, error:e.message || String(e)});
-        toast((e.message || tr('smart.errRunFailed')).slice(0, 160));
+        toastGenerationError(e);
         return {ok:false, error:e.message || tr('smart.errRunFailed')};
     } finally {
         if(videoRun) endSmartVideoRun(node.id, videoRun);
@@ -25499,7 +25606,7 @@ async function applyJimengQueryResult(node, data){
         delete node.jimengPending;
         node.running = false;
         node.pending = 0;
-        toast((data.error || '即梦任务失败').slice(0, 160));
+        toastGenerationError(data.error || '即梦任务失败');
         render({nodeIds:[node.id]});
         scheduleSave();
         return true;
@@ -25532,7 +25639,7 @@ async function queryJimengNow(nodeId){
         const data = await fetchJimengQuery(submitId, kind);
         if(node.jimengPending?.submitId === submitId) await applyJimengQueryResult(node, data);
     } catch(e){
-        toast((e.message || '查询失败').slice(0, 160));
+        toastGenerationError(e.message || '查询失败');
     } finally {
         if(node.jimengPending) node.jimengPending.querying = false;
         render();
@@ -25593,11 +25700,12 @@ async function recoverUnparsedImageNow(nodeId, recoveryId){
         node.runFinishedAt = nowMs();
         render();
         scheduleSave();
-        toast(missing?.error || `已恢复 ${additions.length} 张图片，没有再次调用模型`);
+        if(missing?.error) toastGenerationError(missing.error);
+        else toast(`已恢复 ${additions.length} 张图片，没有再次调用模型`);
     } catch(error) {
         delete node.recoveryQuerying;
         render();
-        toast((error?.message || '恢复失败').slice(0, 180));
+        toastGenerationError(error?.message || '恢复失败');
     }
 }
 async function querySmartImageTaskNow(nodeId, localTaskId){
@@ -25982,7 +26090,7 @@ async function resumeSmartPendingNode(node, logContext={}){
             }
             if(!e?.cancelledTask) logTaskFailure(e.message || tr('smart.errRunFailed'), task);
             if(e && typeof e === 'object') e.smartGenerationLogged = true;
-            if(!e?.cancelledTask) toast((e.message || tr('smart.errRunFailed')).slice(0, 160));
+            if(!e?.cancelledTask) toastGenerationError(e);
             render({nodeIds:[node.id]});
             scheduleSave();
         }
@@ -26433,7 +26541,7 @@ shell.onmousedown = e => {
         });
         return;
     }
-    if(e.button !== 0 && e.button !== 1) return;
+    if(panState || (e.button !== 0 && e.button !== 1)) return;
     e.preventDefault();
     // 新的视口操作优先，取消尚未应用的滚轮输入。
     cancelViewportWheelAnimation();
@@ -26444,7 +26552,7 @@ shell.onmousedown = e => {
         shell.classList.remove('canvas-zooming');
     }
     didPan = false;
-    panState = {button:e.button, startX:e.clientX, startY:e.clientY, ox:viewport.x, oy:viewport.y};
+    panState = {button:e.button, buttonMask:e.button === 1 ? 4 : 1, startX:e.clientX, startY:e.clientY, ox:viewport.x, oy:viewport.y};
     shell.classList.add('panning');
     setSmartCanvasPanningMediaMode(true);
 };
@@ -26489,6 +26597,33 @@ function dismissComposerOnPan(){
     syncSelectionUi();
     updateComposer();
 }
+function finishCanvasPan(event){
+    if(!panState) return;
+    // 松手事件可能是唯一带有最终鼠标位置的事件。
+    if(event && Math.abs(event.clientX - panState.startX) + Math.abs(event.clientY - panState.startY) > 3){
+        didPan = true;
+        panClickGuardUntil = Date.now() + 180;
+        panClickGuardPending = true;
+        dismissComposerOnPan();
+    }
+    panState = null;
+    shell.classList.remove('panning');
+    setSmartCanvasPanningMediaMode(false);
+    flushPanViewportApply();
+    scheduleCanvasViewportRender();
+    if(event) linkPortPointer = {x:event.clientX, y:event.clientY};
+    scheduleLinkPortProximityRefresh();
+    scheduleSave();
+    if(event) setTimeout(() => { didPan = false; }, 0);
+    else didPan = false;
+}
+window.addEventListener('mouseup', event => {
+    if(panState?.button === event.button) finishCanvasPan(event);
+}, true);
+window.addEventListener('mousemove', event => {
+    if(panState && !(event.buttons & panState.buttonMask)) finishCanvasPan();
+}, true);
+window.addEventListener('pointercancel', () => finishCanvasPan(), true);
 shell.onclick = e => {
     if(selectionJustFinished){
         clearSelectionClickGuard();
@@ -26923,33 +27058,6 @@ window.onmouseup = e => {
     }
     promptNodeView.finishResize();
     smartThumbnailDrag.release(e);
-    if(panState) {
-        // In Electron/trackpad event sequences mousemove can be coalesced or
-        // delivered outside window. Derive the gesture from mouseup as a final
-        // guard so dismissal and click suppression still recognize the drag.
-        const panDistance = Number.isFinite(e.clientX) && Number.isFinite(e.clientY)
-            ? Math.abs(e.clientX - panState.startX) + Math.abs(e.clientY - panState.startY)
-            : 0;
-        if(panDistance > 3){
-            didPan = true;
-            panClickGuardUntil = Date.now() + 180;
-            panClickGuardPending = true;
-            dismissComposerOnPan();
-        }
-        flushPanViewportApply();
-        panState = null;
-        shell.classList.remove('panning');
-        setSmartCanvasPanningMediaMode(false);
-        // 松手后同步最终平移位置。
-        applyViewport({scheduleMinimap:false});
-        scheduleCanvasViewportRender();
-        if(Number.isFinite(e.clientX) && Number.isFinite(e.clientY)){
-            linkPortPointer = {x:e.clientX, y:e.clientY};
-        }
-        scheduleLinkPortProximityRefresh();
-        scheduleSave();
-        setTimeout(() => { didPan = false; }, 0);
-    }
     if(smartMinimapDrag){
         smartMinimapDrag = false;
         scheduleCanvasViewportRender();
@@ -27122,6 +27230,7 @@ window.addEventListener('keyup', e => {
     if(String(e.key || '').toLowerCase() === 'r') isRKeyDown = false;
 });
 window.addEventListener('blur', () => {
+    finishCanvasPan();
     if(dragState) finishSmartNodeDrag(Boolean(dragState.moved || dragState.thumbDetached));
     smartThumbnailDrag.cancel();
     promptNodeView.finishResize();

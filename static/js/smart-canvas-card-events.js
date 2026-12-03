@@ -43,12 +43,12 @@
                 if (field.matches(editable) && !host.edit.acquire(id)) field.blur();
             });
             card.addEventListener('focusout', event => {
-                if (!event.target.matches(editable)) return;
+                if (!event.target.matches(editable) && card.dataset.textRenderDeferred !== '1') return;
                 root.setTimeout(() => {
                     if (card.contains(card.ownerDocument.activeElement)) return;
                     host.edit.release(id);
-                    if (card.isConnected && card.dataset.promptRenderDeferred === '1') {
-                        delete card.dataset.promptRenderDeferred;
+                    if (card.isConnected && card.dataset.textRenderDeferred === '1') {
+                        delete card.dataset.textRenderDeferred;
                         host.edit.refresh(id);
                     }
                 }, 0);

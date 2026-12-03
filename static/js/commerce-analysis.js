@@ -2145,7 +2145,7 @@
     const strip = $('tabStrip'); if (!strip) return;
     updateCommerceAuthLabels();
     const tabs = state.tabs.map((tab) => { const visual = commerceTabVisual(tab); const canClose = Boolean(tab.closable && state.tabs.length > 1); return `<button class="browser-tab ${tab.id === state.activeTabId ? 'is-active' : ''}" type="button" data-commerce-tab="${escapeHtml(tab.id)}" aria-label="切换到${escapeHtml(tab.title)}，左右拖动可调整标签顺序" title="左右拖动可调整标签顺序"><span class="tab-dot ${visual.className}">${visual.glyph}</span><span class="tab-title">${escapeHtml(tab.title)}</span>${canClose ? `<span class="tab-close" data-close-commerce-tab="${escapeHtml(tab.id)}" aria-label="关闭${escapeHtml(tab.title)}">×</span>` : ''}</button>`; }).join('');
-    strip.innerHTML = `${tabs}<button class="tab-add" id="tabAdd" type="button" title="新建标签页" aria-label="新建标签页">＋</button>`;
+    strip.innerHTML = `${tabs}<button class="tab-add" id="tabAdd" type="button" title="新建标签页 (Ctrl+T)" aria-label="新建标签页"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
     q('[data-commerce-tab]', strip).forEach((button) => { button.onclick = () => activateCommerceTab(button.dataset.commerceTab); bindCommerceTabDrag(button); });
     q('[data-close-commerce-tab]', strip).forEach((button) => { button.onclick = (event) => { event.stopPropagation(); closeCommerceTab(button.dataset.closeCommerceTab); }; });
     $('tabAdd').onclick = () => openNewAnalysisTab();

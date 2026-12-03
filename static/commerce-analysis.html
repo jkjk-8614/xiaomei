@@ -8,56 +8,288 @@
     <script src="/static/js/xiaomei-shell-kernel.js?v=1.0.21.1795425156"></script>
     <script src="/static/js/theme.js?v=1.0.21.1794196667"></script>
     <link rel="stylesheet" href="/static/vendor/fluent/tokens.css?v=1.0.21.1790178173">
-    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1795417980">
+    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1796204718">
     <script type="module" src="/static/vendor/fluent/fluent.js?v=1.0.21.1790178173"></script>
-    <link rel="stylesheet" href="/static/css/commerce-ui-polish.css?v=1.0.21.1794192428">
+    <link rel="stylesheet" href="/static/css/commerce-ui-polish.css?v=1.0.21.1796198272">
 </head>
 <body>
   <div class="commerce-shell" id="commerceWorkbench">
     <!-- 这是商品分析台自己的桌面，不影响外层小美画布导航或首页。 -->
     <section class="analysis-desktop" id="analysisDesktop" aria-hidden="false">
       <div class="analysis-desktop-scroll">
-        <div class="desktop-app-bar"><div class="desktop-app-heading"><strong>商品研究工作区</strong><p>从平台收集资料，在小美完成分析与素材整理。</p></div><div class="desktop-app-actions"><label class="desktop-app-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="desktopAppSearch" type="search" placeholder="搜索平台、域名或用途" autocomplete="off" aria-label="搜索来源" /><kbd>/</kbd></label><button class="desktop-app-add" id="desktopAddLink" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加链接</button></div></div>
+        <div class="desktop-app-bar">
+          <div class="desktop-app-heading">
+            <strong>商品研究工作区</strong>
+            <p>直达主流电商与跨境平台，收集商品资料并在小美完成分析与素材整理。</p>
+          </div>
+          <div class="desktop-app-actions">
+            <div class="desktop-app-search" id="desktopSearchBox">
+              <svg class="desktop-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="desktopAppSearch" type="search" placeholder="搜索平台、用途，或粘贴链接" autocomplete="off" aria-label="搜索来源或输入链接" />
+              <button class="desktop-search-clear" id="desktopSearchClear" type="button" aria-label="清空搜索" title="清空搜索 (Esc)" hidden>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+              <kbd class="desktop-search-kbd" id="desktopSearchKbd" aria-hidden="true">/</kbd>
+            </div>
+            <button class="desktop-app-add" id="desktopAddLink" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span>添加来源</span>
+            </button>
+          </div>
+        </div>
 
-<div class="workspace-directory" id="desktopAppGrid"><section class="workspace-group"><header><span class="workspace-category-icon" aria-hidden="true"><i data-lucide="shopping-bag"></i></span><h2>选品与货源</h2><p>打开商品链接，收集研究资料</p></header><div class="workspace-links"><button class="desktop-app-card app-taobao" type="button" data-desktop-app="taobao" data-search="淘宝 taobao 商品">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-taobao.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>淘宝网</strong><small>taobao.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">商品选品 · 价格参考 · 趋势观察</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="shopping-bag"></i></span></button><button class="desktop-app-card app-1688" type="button" data-desktop-app="1688" data-search="1688 货源 采购">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-1688.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>1688</strong><small>1688.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">源头厂家 · 批发货源 · 供应链资源</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="factory"></i></span></button><button class="desktop-app-card app-jd" type="button" data-desktop-app="jd" data-search="京东 jd jingdong 商品 选品 自营">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-jd.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>京东</strong><small>jd.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">正品标品 · 品牌对标 · 评价参考</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="package"></i></span></button><button class="workspace-add-tile" type="button" data-add-source="1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加来源</button></div></section><section class="workspace-group"><header><span class="workspace-category-icon" aria-hidden="true"><i data-lucide="chart-no-axes-combined"></i></span><h2>经营数据</h2><p>进入店铺与人群报表</p></header><div class="workspace-links"><button class="desktop-app-card app-seller" type="button" data-desktop-app="qianniu" data-search="千牛 工作台 卖家">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-qianniu.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>千牛工作台</strong><small>myseller.taobao.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">店铺管理 · 订单处理 · 经营概览</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="chart-no-axes-combined"></i></span></button><button class="desktop-app-card app-insight" type="button" data-desktop-app="sycm" data-search="生意参谋 运营 数据">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-sycm.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>生意参谋</strong><small>sycm.taobao.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">数据分析 · 市场洞察 · 竞品对比</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="chart-pie"></i></span></button><button class="desktop-app-card app-dmp" type="button" data-desktop-app="dmp" data-search="达摩盘 dmp 人群 营销">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-dmp.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>达摩盘</strong><small>dmp.taobao.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">人群运营 · 营销分析</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="users"></i></span></button><button class="workspace-add-tile" type="button" data-add-source="1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加来源</button></div></section><section class="workspace-group cross-border-workspace"><header><span class="workspace-category-icon" aria-hidden="true"><i data-lucide="globe"></i></span><h2>跨境平台</h2><p>查看目标市场与商品</p></header><div class="workspace-links"><button class="desktop-app-card app-amazon" type="button" data-desktop-app="amazon" data-search="亚马逊 Amazon amazon 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">a</span><strong>亚马逊</strong><small>amazon.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">全球市场 · 热销商品</span></button><button class="desktop-app-card app-aliexpress" type="button" data-desktop-app="aliexpress" data-search="速卖通 AliExpress aliexpress 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">Ali</span><strong>速卖通</strong><small>aliexpress.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">跨境货源 · 商品价格</span></button><button class="desktop-app-card app-shopee" type="button" data-desktop-app="shopee" data-search="虾皮 Shopee shopee 东南亚 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">S</span><strong>虾皮 Shopee</strong><small>shopee.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">东南亚市场 · 本地趋势</span></button><button class="desktop-app-card app-temu" type="button" data-desktop-app="temu" data-search="Temu temu 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">TEMU</span><strong>Temu</strong><small>temu.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">海外市场 · 选品参考</span></button><button class="desktop-app-card app-ozon" type="button" data-desktop-app="ozon" data-search="Ozon ozon 俄罗斯 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">OZON</span><strong>Ozon</strong><small>ozon.ru</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">俄罗斯市场 · 热销品类</span></button><button class="desktop-app-card app-ebay" type="button" data-desktop-app="ebay" data-search="eBay ebay 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">eBay</span><strong>eBay</strong><small>ebay.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">全球商品 · 市场参考</span></button><button class="desktop-app-card app-shein" type="button" data-desktop-app="shein" data-search="SHEIN shein 希音 跨境">
-            <span class="desktop-app-icon" aria-hidden="true">S</span><strong>SHEIN</strong><small>shein.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">时尚服装 · 款式趋势</span></button><button class="desktop-app-card app-tiktok-shop" type="button" data-desktop-app="tiktok-shop" data-search="TikTok Shop tiktok 跨境 短视频">
-            <span class="desktop-app-icon" aria-hidden="true">♪</span><strong>TikTok Shop</strong><small>shop.tiktok.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">内容电商 · 达人合作</span></button><button class="workspace-add-tile" type="button" data-add-source="1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加来源</button></div></section><section class="workspace-group"><header><span class="workspace-category-icon" aria-hidden="true"><i data-lucide="feather"></i></span><h2>内容平台</h2><p>查找内容与视频线索</p></header><div class="workspace-links"><button class="desktop-app-card app-xiaohongshu" type="button" data-desktop-app="xiaohongshu" data-search="小红书 xiaohongshu 内容 种草">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-xiaohongshu.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>小红书</strong><small>xiaohongshu.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">内容选题 · 热门趋势 · 达人参考</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="feather"></i></span></button><button class="desktop-app-card app-douyin" type="button" data-desktop-app="douyin" data-search="抖音 douyin 内容 短视频">
-            <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-douyin.png?v=1.0.21" alt="" aria-hidden="true" /></span><strong>抖音</strong><small>douyin.com</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span><span class="workspace-card-note">热门视频 · 内容创意 · 趋势观察</span><span class="workspace-card-art" aria-hidden="true"><i data-lucide="play"></i></span></button><button class="workspace-add-tile" type="button" data-add-source="1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加来源</button></div></section><aside class="desktop-rail" aria-label="本地工作区与最近访问"><section class="workspace-group local-workspace"><header><h2>本地工作区</h2><p>管理素材、计划与分析能力</p></header><div class="workspace-links"><button class="desktop-app-card app-files" type="button" data-desktop-app="files" data-search="文件 素材 素材库">
-            <span class="desktop-app-icon"><i data-lucide="folder-open" aria-hidden="true"></i></span><strong>文件系统</strong><small>本地素材库</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span></button><button class="desktop-app-card app-tasks" type="button" data-desktop-app="tasks" data-search="任务 管理 定时 商品分析">
-            <span class="desktop-app-icon"><i data-lucide="list-checks" aria-hidden="true"></i></span><strong>任务管理</strong><small>定时任务 · 商品采集</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span></button><button class="desktop-app-card app-ai" type="button" data-desktop-app="ai" data-search="AI 助手 小美 对话">
-            <span class="desktop-app-icon"><i data-lucide="message-square" aria-hidden="true"></i></span><strong>AI 助手</strong><small>小美商品研究对话</small>
-          <span class="workspace-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span></button></div></section><section class="desktop-rail-panel" aria-labelledby="railRecentTitle"><header><h2 id="railRecentTitle">最近访问</h2></header><div class="rail-recent" id="railRecentList"><p class="rail-empty">打开平台后会自动记录在这里</p></div></section><section class="desktop-rail-panel" aria-labelledby="railOverviewTitle"><header><h2 id="railOverviewTitle">来源概览</h2></header><div class="rail-overview" id="railOverviewList"></div></section><section class="desktop-rail-panel rail-ai"><span class="rail-ai-badge" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 13.6 8 18 9.6 13.6 11.2 12 15.7 10.4 11.2 6 9.6 10.4 8Z"/><path d="M17.5 15.5 18.3 17.7 20.5 18.5 18.3 19.3 17.5 21.5 16.7 19.3 14.5 18.5 16.7 17.7Z"/></svg></span><h2>让小美分析</h2><p>把商品链接丢进对话，自动抓取标题、价格与评价，整理成对比表。</p><button class="rail-ai-button" type="button" data-desktop-app="ai">打开 AI 助手<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="m12.5 6 6 6-6 6"/></svg></button></section></aside></div><p class="desktop-empty-state" id="desktopEmptyState">没有找到匹配的来源，换个平台名或域名试试。</p>
+        <nav class="workspace-filter-bar" id="workspaceFilterBar" aria-label="按来源分组筛选">
+          <div class="workspace-filter-pills" id="workspaceFilterPills" role="tablist" aria-label="来源分类">
+            <button type="button" class="workspace-filter-pill is-active" role="tab" aria-selected="true" data-filter-group="all">
+              <span>全部平台</span><b data-filter-count="all">16</b>
+            </button>
+            <button type="button" class="workspace-filter-pill" role="tab" aria-selected="false" data-filter-group="sourcing">
+              <i class="filter-dot" style="--dot-color:#c66a22" aria-hidden="true"></i><span>选品与货源</span><b data-filter-count="sourcing">3</b>
+            </button>
+            <button type="button" class="workspace-filter-pill" role="tab" aria-selected="false" data-filter-group="operations">
+              <i class="filter-dot" style="--dot-color:#2b6ee6" aria-hidden="true"></i><span>经营数据</span><b data-filter-count="operations">3</b>
+            </button>
+            <button type="button" class="workspace-filter-pill" role="tab" aria-selected="false" data-filter-group="content">
+              <i class="filter-dot" style="--dot-color:#d1486b" aria-hidden="true"></i><span>内容平台</span><b data-filter-count="content">2</b>
+            </button>
+            <button type="button" class="workspace-filter-pill" role="tab" aria-selected="false" data-filter-group="crossborder">
+              <i class="filter-dot" style="--dot-color:#158c78" aria-hidden="true"></i><span>跨境平台</span><b data-filter-count="crossborder">8</b>
+            </button>
+          </div>
+          <span class="workspace-filter-status" id="workspaceFilterStatus" role="status" aria-live="polite" hidden></span>
+        </nav>
+
+        <div class="workspace-directory" id="desktopAppGrid">
+          <section class="workspace-group" data-group-id="sourcing">
+            <header>
+              <span class="workspace-category-icon" aria-hidden="true"><i data-lucide="shopping-bag"></i></span>
+              <h2>选品与货源</h2>
+              <p>打开商品链接，收集研究资料</p>
+              <button class="workspace-group-add" type="button" data-add-source="sourcing" title="添加来源到选品与货源">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>添加</span>
+              </button>
+            </header>
+            <div class="workspace-links" data-group-links="sourcing">
+              <button class="desktop-app-card app-taobao" type="button" data-desktop-app="taobao" data-search="淘宝 taobao 天猫 tmall 商品 选品 价格参考 趋势观察">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-taobao.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>淘宝网</strong>
+                <small>taobao.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">商品选品 · 价格参考 · 趋势观察</span>
+              </button>
+              <button class="desktop-app-card app-1688" type="button" data-desktop-app="1688" data-search="1688 货源 采购 源头厂家 批发货源 供应链资源">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-1688.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>1688</strong>
+                <small>1688.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">源头厂家 · 批发货源 · 供应链资源</span>
+              </button>
+              <button class="desktop-app-card app-jd" type="button" data-desktop-app="jd" data-search="京东 jd jingdong 商品 选品 自营 正品标品 品牌对标 评价参考">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-jd.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>京东</strong>
+                <small>jd.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">正品标品 · 品牌对标 · 评价参考</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="workspace-group" data-group-id="operations">
+            <header>
+              <span class="workspace-category-icon" aria-hidden="true"><i data-lucide="chart-no-axes-combined"></i></span>
+              <h2>经营数据</h2>
+              <p>进入店铺与人群报表</p>
+              <button class="workspace-group-add" type="button" data-add-source="operations" title="添加来源到经营数据">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>添加</span>
+              </button>
+            </header>
+            <div class="workspace-links" data-group-links="operations">
+              <button class="desktop-app-card app-seller" type="button" data-desktop-app="qianniu" data-search="千牛 工作台 卖家 店铺管理 订单处理 经营概览">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-qianniu.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>千牛工作台</strong>
+                <small>myseller.taobao.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">店铺管理 · 订单处理 · 经营概览</span>
+              </button>
+              <button class="desktop-app-card app-insight" type="button" data-desktop-app="sycm" data-search="生意参谋 运营 数据 数据分析 市场洞察 竞品对比">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-sycm.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>生意参谋</strong>
+                <small>sycm.taobao.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">数据分析 · 市场洞察 · 竞品对比</span>
+              </button>
+              <button class="desktop-app-card app-dmp" type="button" data-desktop-app="dmp" data-search="达摩盘 dmp 人群 营销 人群运营 营销分析">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-dmp.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>达摩盘</strong>
+                <small>dmp.taobao.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">人群运营 · 营销分析</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="workspace-group" data-group-id="content">
+            <header>
+              <span class="workspace-category-icon" aria-hidden="true"><i data-lucide="feather"></i></span>
+              <h2>内容平台</h2>
+              <p>查找内容与视频线索</p>
+              <button class="workspace-group-add" type="button" data-add-source="content" title="添加来源到内容平台">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>添加</span>
+              </button>
+            </header>
+            <div class="workspace-links" data-group-links="content">
+              <button class="desktop-app-card app-xiaohongshu" type="button" data-desktop-app="xiaohongshu" data-search="小红书 xiaohongshu 内容 种草 内容选题 热门趋势 达人参考">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-xiaohongshu.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>小红书</strong>
+                <small>xiaohongshu.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">内容选题 · 热门趋势 · 达人参考</span>
+              </button>
+              <button class="desktop-app-card app-douyin" type="button" data-desktop-app="douyin" data-search="抖音 douyin 内容 短视频 热门视频 内容创意 趋势观察">
+                <span class="desktop-app-icon logo-icon"><img src="/static/images/desktop-app-douyin.png?v=1.0.21" alt="" aria-hidden="true" /></span>
+                <strong>抖音</strong>
+                <small>douyin.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">热门视频 · 内容创意 · 趋势观察</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="workspace-group cross-border-workspace" data-group-id="crossborder">
+            <header>
+              <span class="workspace-category-icon" aria-hidden="true"><i data-lucide="globe"></i></span>
+              <h2>跨境平台</h2>
+              <p>查看目标市场与商品</p>
+              <button class="workspace-group-add" type="button" data-add-source="crossborder" title="添加来源到跨境平台">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>添加</span>
+              </button>
+            </header>
+            <div class="workspace-links" data-group-links="crossborder">
+              <button class="desktop-app-card app-amazon" type="button" data-desktop-app="amazon" data-search="亚马逊 Amazon amazon 跨境 全球市场 热销商品">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#ffffff"/><text x="22" y="26.5" text-anchor="middle" fill="#18222F" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="22" font-weight="800">a</text><path d="M11.5 31.2c6.2 4.1 14.8 4.1 20.6 0" stroke="#FF9900" stroke-width="2.5" stroke-linecap="round"/><path d="M29.4 29.7l3.2 1.2-1.1 3.1" stroke="#FF9900" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <strong>亚马逊</strong>
+                <small>amazon.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">全球市场 · 热销商品</span>
+              </button>
+              <button class="desktop-app-card app-aliexpress" type="button" data-desktop-app="aliexpress" data-search="速卖通 AliExpress aliexpress 跨境 跨境货源 商品价格">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><defs><linearGradient id="aliBg" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#FF6B2B"/><stop offset="1" stop-color="#E62E04"/></linearGradient></defs><rect width="44" height="44" rx="10" fill="url(#aliBg)"/><text x="22" y="25.5" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="800" letter-spacing="-0.6">Ali</text><path d="M13.5 31c5 2.7 12 2.7 17 0" stroke="#FFE1D2" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+                <strong>速卖通</strong>
+                <small>aliexpress.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">跨境货源 · 商品价格</span>
+              </button>
+              <button class="desktop-app-card app-shopee" type="button" data-desktop-app="shopee" data-search="虾皮 Shopee shopee 东南亚 跨境 东南亚市场 本地趋势">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#EE4D2D"/><path d="M16.5 16v-1.2a5.5 5.5 0 0 1 11 0V16" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"/><rect x="11.5" y="15.5" width="21" height="19" rx="4" stroke="#FFFFFF" stroke-width="2.2" fill="rgba(255,255,255,0.12)"/><text x="22" y="29.6" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800">S</text></svg></span>
+                <strong>虾皮 Shopee</strong>
+                <small>shopee.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">东南亚市场 · 本地趋势</span>
+              </button>
+              <button class="desktop-app-card app-temu" type="button" data-desktop-app="temu" data-search="Temu temu 跨境 海外市场 选品参考">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#FB7701"/><text x="22" y="25.8" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="900" letter-spacing="0.4">TEMU</text><path d="M12.5 31.2h19" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-linecap="round"/></svg></span>
+                <strong>Temu</strong>
+                <small>temu.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">海外市场 · 选品参考</span>
+              </button>
+              <button class="desktop-app-card app-ozon" type="button" data-desktop-app="ozon" data-search="Ozon ozon 俄罗斯 跨境 俄罗斯市场 热销品类">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#005BFF"/><text x="22" y="26.2" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.5" font-weight="900" letter-spacing="0.3">OZON</text></svg></span>
+                <strong>Ozon</strong>
+                <small>ozon.ru</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">俄罗斯市场 · 热销品类</span>
+              </button>
+              <button class="desktop-app-card app-ebay" type="button" data-desktop-app="ebay" data-search="eBay ebay 跨境 全球商品 市场参考">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#FFFFFF"/><text x="22" y="26.5" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" letter-spacing="-0.6"><tspan fill="#E53238">e</tspan><tspan fill="#0064D2">b</tspan><tspan fill="#F5AF02">a</tspan><tspan fill="#86B817">y</tspan></text></svg></span>
+                <strong>eBay</strong>
+                <small>ebay.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">全球商品 · 市场参考</span>
+              </button>
+              <button class="desktop-app-card app-shein" type="button" data-desktop-app="shein" data-search="SHEIN shein 希音 跨境 时尚服装 款式趋势">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#18181B"/><text x="22" y="26" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,'Times New Roman',serif" font-size="10.2" font-weight="700" letter-spacing="1.2">SHEIN</text></svg></span>
+                <strong>SHEIN</strong>
+                <small>shein.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">时尚服装 · 款式趋势</span>
+              </button>
+              <button class="desktop-app-card app-tiktok-shop" type="button" data-desktop-app="tiktok-shop" data-search="TikTok Shop tiktok 跨境 短视频 内容电商 达人合作">
+                <span class="desktop-app-icon brand-svg-icon" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="10" fill="#121216"/><g transform="translate(1.2 1.2)"><path d="M24.2 11.5v13.2a5.2 5.2 0 1 1-4.3-5.1v3.2a2.1 2.1 0 1 0 1.4 2V11.5h2.9c.4 2.5 2.3 4.4 4.8 4.8v2.9a7.7 7.7 0 0 1-4.8-1.7z" fill="#FE2C55"/></g><g transform="translate(-1.2 -1.0)"><path d="M24.2 11.5v13.2a5.2 5.2 0 1 1-4.3-5.1v3.2a2.1 2.1 0 1 0 1.4 2V11.5h2.9c.4 2.5 2.3 4.4 4.8 4.8v2.9a7.7 7.7 0 0 1-4.8-1.7z" fill="#25F4EE"/></g><path d="M24.2 11.5v13.2a5.2 5.2 0 1 1-4.3-5.1v3.2a2.1 2.1 0 1 0 1.4 2V11.5h2.9c.4 2.5 2.3 4.4 4.8 4.8v2.9a7.7 7.7 0 0 1-4.8-1.7z" fill="#FFFFFF"/></svg></span>
+                <strong>TikTok Shop</strong>
+                <small>shop.tiktok.com</small>
+                <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
+                <span class="workspace-card-note">内容电商 · 达人合作</span>
+              </button>
+            </div>
+          </section>
+
+          <aside class="desktop-rail" aria-label="本地工作区、最近访问与采集记录">
+            <section class="workspace-group local-workspace">
+              <header>
+                <h2>本地工作区</h2>
+                <p>管理素材、计划与 AI 分析能力</p>
+              </header>
+              <div class="workspace-links">
+                <button class="desktop-app-card app-files" type="button" data-desktop-app="files" data-search="文件 素材 素材库 本地素材库">
+                  <span class="desktop-app-icon"><i data-lucide="folder-open" aria-hidden="true"></i></span>
+                  <strong>文件系统</strong>
+                  <small>本地素材库与分类目录</small>
+                  <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+                </button>
+                <button class="desktop-app-card app-tasks" type="button" data-desktop-app="tasks" data-search="任务 管理 定时 商品分析 商品采集">
+                  <span class="desktop-app-icon"><i data-lucide="list-checks" aria-hidden="true"></i></span>
+                  <strong>任务管理</strong>
+                  <small>定时任务 · 商品采集队列</small>
+                  <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+                </button>
+                <button class="desktop-app-card app-ai" type="button" data-desktop-app="ai" data-search="AI 助手 小美 对话 商品研究 对比表">
+                  <span class="desktop-app-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.6 8 18 9.6 13.6 11.2 12 15.7 10.4 11.2 6 9.6 10.4 8Z"/><path d="M17.5 15.5 18.3 17.7 20.5 18.5 18.3 19.3 17.5 21.5 16.7 19.3 14.5 18.5 16.7 17.7Z"/></svg></span>
+                  <strong>小美 AI 助手</strong>
+                  <small>丢进商品链接，自动梳理卖点、评价与对比表</small>
+                  <span class="workspace-card-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="desktop-rail-panel" aria-labelledby="railRecentTitle">
+              <header class="rail-panel-head">
+                <h2 id="railRecentTitle">最近访问</h2>
+                <button class="rail-head-action" id="railRecentClear" type="button" hidden>清空</button>
+              </header>
+              <div class="rail-recent" id="railRecentList">
+                <p class="rail-empty">打开平台或自定义链接后会自动记录在这里。</p>
+              </div>
+            </section>
+
+            <section class="desktop-rail-panel rail-jobs-panel" aria-labelledby="railJobsTitle">
+              <header class="rail-panel-head">
+                <h2 id="railJobsTitle">最近采集报告</h2>
+                <button class="rail-head-action" id="railJobsAll" type="button">全部任务</button>
+              </header>
+              <div class="rail-jobs" id="railJobsList">
+                <p class="rail-empty">打开商品详情页并点击「开始分析」，报告将显示在此处便于随时回看。</p>
+              </div>
+            </section>
+          </aside>
+
+          <div class="desktop-empty-state" id="desktopEmptyState" hidden>
+            <div class="desktop-empty-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </div>
+            <strong id="desktopEmptyTitle">没有找到匹配的来源</strong>
+            <p id="desktopEmptyHint">换个平台名称、域名或用途关键词试试，也可以直接添加新链接。</p>
+            <div class="desktop-empty-actions">
+              <button type="button" class="primary-button" id="desktopEmptyOpenUrl" hidden>直接打开此链接</button>
+              <button type="button" class="ghost-button" id="desktopEmptyReset">清空搜索</button>
+              <button type="button" class="ghost-button" id="desktopEmptyAdd">添加来源</button>
+            </div>
+          </div>
+        </div>
 
       </div>
 
@@ -71,17 +303,17 @@
       <header class="browser-chrome">
         <div class="tab-strip" id="tabStrip">
           <button class="browser-tab is-active" type="button" data-commerce-tab="analysis" aria-label="切换到商品分析台"><span class="tab-dot canvas-dot">小</span><span class="tab-title">商品分析台</span><span class="tab-close" data-close-commerce-tab="analysis" aria-label="关闭商品分析台">×</span></button>
-          <button class="tab-add" id="tabAdd" type="button" title="新建标签页" aria-label="新建标签页">＋</button>
+          <button class="tab-add" id="tabAdd" type="button" title="新建标签页 (Ctrl+T)" aria-label="新建标签页"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <div class="address-row">
-          <button class="chrome-icon" id="browserBack" type="button" title="后退">‹</button>
-          <button class="chrome-icon" id="browserForward" type="button" title="前进">›</button>
-          <button class="chrome-icon" id="browserReload" type="button" title="刷新">↻</button>
-          <div class="address-box"><span class="address-lock">◉</span><input id="productUrl" value="https://www.taobao.com/" aria-label="商品链接" /><button id="openProduct" type="button" title="在商品页打开">↗</button></div>
+          <button class="chrome-icon" id="browserBack" type="button" title="后退 (Alt+←)" aria-label="后退"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button class="chrome-icon" id="browserForward" type="button" title="前进 (Alt+→)" aria-label="前进"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="chrome-icon" id="browserReload" type="button" title="刷新 (Ctrl+R)" aria-label="刷新"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
+          <div class="address-box"><span class="address-lock" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg></span><input id="productUrl" value="https://www.taobao.com/" placeholder="粘贴淘宝、1688、京东或跨境平台链接，按回车打开" aria-label="商品链接" /><button id="openProduct" type="button" title="打开链接" aria-label="打开链接"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button></div>
           <span class="site-state" id="siteState"><i></i> 本地分析服务</span>
           <button class="chrome-login-button" id="browserTranslate" type="button" title="跨境平台优先使用平台中文；未提供中文时自动使用本机翻译插件">翻译中文</button>
           <button class="chrome-login-button" id="browserLogin" type="button" title="登录当前平台">登录当前平台</button>
-          <button class="chrome-menu" id="browserMenuButton" type="button" title="更多" aria-label="打开浏览器菜单" aria-haspopup="menu" aria-expanded="false">⋮</button>
+          <button class="chrome-menu" id="browserMenuButton" type="button" title="更多" aria-label="打开浏览器菜单" aria-haspopup="menu" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="12" cy="18.5" r="1.65"/></svg></button>
         </div>
         <div class="browser-menu-popover" id="browserMenuPopover" role="menu" hidden>
           <div id="browserMenuMain">
@@ -192,12 +424,60 @@
     </section>
   </div>
 
-  <div class="desktop-add-dialog" id="desktopAddDialog" aria-hidden="true"><button class="desktop-add-backdrop" type="button" data-add-close aria-label="关闭"></button><form class="desktop-add-panel" id="desktopAddForm"><h2>添加来源</h2><p>粘贴平台或商品链接，在小美内置浏览器打开，并记录到最近访问。</p><input id="desktopAddUrl" type="text" placeholder="https://www.taobao.com" autocomplete="off" aria-label="来源链接" /><div class="desktop-add-actions"><button type="button" class="ghost-button" data-add-close>取消</button><button type="submit" class="primary-button">打开</button></div></form></div><div class="toast" id="toast" role="status"></div>
+  <div class="desktop-add-dialog" id="desktopAddDialog" aria-hidden="true" hidden>
+    <button class="desktop-add-backdrop" type="button" data-add-close aria-label="关闭弹窗"></button>
+    <form class="desktop-add-panel" id="desktopAddForm" role="dialog" aria-modal="true" aria-labelledby="desktopAddTitle" novalidate>
+      <header class="desktop-add-head">
+        <div>
+          <h2 id="desktopAddTitle">添加来源</h2>
+          <p>粘贴已接入平台的商品页、店铺页或子站点链接，可保存为快捷入口或直接打开。</p>
+        </div>
+        <button type="button" class="desktop-add-close" data-add-close aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="desktop-add-fields">
+        <label class="desktop-add-field">
+          <span>平台或商品链接 <em aria-hidden="true">*</em></span>
+          <input id="desktopAddUrl" type="url" placeholder="例如 https://item.taobao.com/... 或 amazon.co.jp" autocomplete="off" required />
+          <small class="desktop-add-error" id="desktopAddError" role="alert" hidden></small>
+        </label>
+        <div class="desktop-add-row">
+          <label class="desktop-add-field">
+            <span>来源名称</span>
+            <input id="desktopAddName" type="text" placeholder="选填，默认从域名识别" maxlength="28" autocomplete="off" />
+          </label>
+          <label class="desktop-add-field">
+            <span>所属分组</span>
+            <select id="desktopAddGroup">
+              <option value="sourcing">选品与货源</option>
+              <option value="operations">经营数据</option>
+              <option value="content">内容平台</option>
+              <option value="crossborder">跨境平台</option>
+            </select>
+          </label>
+        </div>
+        <label class="desktop-add-field">
+          <span>用途备注</span>
+          <input id="desktopAddNote" type="text" placeholder="选填，例如 日本站选品 · 竞品店铺跟踪" maxlength="40" autocomplete="off" />
+        </label>
+        <label class="desktop-add-check">
+          <input id="desktopAddSave" type="checkbox" checked />
+          <span>保存为快捷来源卡片（可随时移除）</span>
+        </label>
+      </div>
+      <div class="desktop-add-actions">
+        <button type="button" class="ghost-button" data-add-close>取消</button>
+        <button type="submit" class="primary-button" id="desktopAddSubmit">保存并打开</button>
+      </div>
+    </form>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
 <script src="/static/js/shared-agent-skill.js?v=1.0.21.1791504727"></script>
 <script src="/static/js/canvas-agent-orb.js?v=1.0.21.1791679756"></script>
 <script src="/static/vendor/js/lucide.js?v=1.0.21.1784161005"></script>
 <script src="/static/js/commerce-assistant-profiles.js?v=1.0.21.1795406086"></script>
-    <script src="/static/js/commerce-analysis.js?v=1.0.21.1795406085"></script>
-    <script src="/static/js/commerce-desktop-extras.js?v=1.0.21.1794192428"></script>
+    <script src="/static/js/commerce-analysis.js?v=1.0.21.1796197612"></script>
+    <script src="/static/js/commerce-desktop-extras.js?v=1.0.21.1796197959"></script>
 </body>
 </html>

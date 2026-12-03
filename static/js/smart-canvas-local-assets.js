@@ -75,10 +75,19 @@
         const picker = doc.getElementById('assetCategorySelect');
         const addFolder = doc.getElementById('assetAddCategoryBtn');
         const renameFolder = doc.getElementById('assetRenameCategoryBtn');
+        const countBadge = doc.getElementById('assetCountBadge');
+        const searchRow = doc.getElementById('assetSearchRow');
+        const searchInput = doc.getElementById('assetSearchInput');
+        const searchClear = doc.getElementById('assetSearchClear');
+        const uploadInput = doc.getElementById('assetUploadInput');
+        const dropText = dropZone?.querySelector('[data-asset-drop-text]');
+        const emptyTitle = dropZone?.querySelector('[data-asset-empty-title]');
         const hover = doc.getElementById('assetHoverPreview');
         const hoverImage = hover.querySelector('img');
         const hoverName = hover.querySelector('.asset-hover-name');
         let folderId = rootFolder;
+        let query = '';
+        let uploadingCount = 0;
         const listing = { items: [], tree: null };
         let version = 0;
         let latestApplied = 0;
@@ -99,6 +108,18 @@
         let usage = readUsage();
         let hovered;
         let timer = 0;
+
+        function setUploading(delta) {
+            uploadingCount = Math.max(0, uploadingCount + delta);
+            const busy = uploadingCount > 0;
+            panel.classList.toggle('is-uploading', busy);
+            panel.setAttribute('aria-busy', String(busy));
+            if (dropText) {
+                dropText.textContent = host.label(busy
+                    ? 'smart.assetUploading'
+                    : (panel.classList.contains('drag-over') ? 'smart.assetDropRelease' : 'smart.assetDropCompactHint'));
+            }
+        }
 
         function stripMediaTypeFolder(path) {
             const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean);
@@ -277,6 +298,10 @@
 
         async function updateAfterImport(count) {
             // The write is already committed even if the sidebar refresh fails.
+            if (query) {
+                query = '';
+                if (searchInput) searchInput.value = '';
+            }
             try { await reload(); }
             catch (_) { host.notify(host.label('smart.assetLoadFail')); return; }
             host.notify(`已保存 ${count} 个本地素材`);
@@ -289,8 +314,13 @@
             body.append('folder', directory);
             for (const file of supported) body.append('files', file, file.name || 'media');
             return enqueue(async () => {
-                const reply = await request('/upload', host.label('smart.assetAddFail'), 'POST', body);
-                await updateAfterImport(reply.files?.length || 0);
+                setUploading(1);
+                try {
+                    const reply = await request('/upload', host.label('smart.assetAddFail'), 'POST', body);
+                    await updateAfterImport(reply.files?.length || 0);
+                } finally {
+                    setUploading(-1);
+                }
             });
         }
 
@@ -303,17 +333,22 @@
             }
             if (!sources.length) return Promise.resolve();
             return enqueue(async () => {
-                const body = assetBatch('import', { folder: directory, items: sources });
-                const reply = await request('/import-urls', host.label('smart.assetAddFail'), 'POST', body);
-                const count = reply.count || 0;
-                if (count === sources.length) {
-                    await updateAfterImport(count);
-                    return;
+                setUploading(1);
+                try {
+                    const body = assetBatch('import', { folder: directory, items: sources });
+                    const reply = await request('/import-urls', host.label('smart.assetAddFail'), 'POST', body);
+                    const count = reply.count || 0;
+                    if (count === sources.length) {
+                        await updateAfterImport(count);
+                        return;
+                    }
+                    // Keep successfully imported items visible even when a sibling import failed.
+                    await reload().catch(() => {});
+                    const firstFailure = reply.items?.find(result => !result.ok)?.error;
+                    throw new Error(firstFailure || `仅保存了 ${count}/${sources.length} 个本地素材`);
+                } finally {
+                    setUploading(-1);
                 }
-                // Keep successfully imported items visible even when a sibling import failed.
-                await reload().catch(() => {});
-                const firstFailure = reply.items?.find(result => !result.ok)?.error;
-                throw new Error(firstFailure || `仅保存了 ${count}/${sources.length} 个本地素材`);
             });
         }
 
@@ -358,6 +393,14 @@
         function setDropActive(active) {
             panel.classList.toggle('drag-over', active);
             dropZone.classList.toggle('drag-over', active);
+            if (dropText) {
+                dropText.textContent = host.label(active
+                    ? 'smart.assetDropRelease'
+                    : (uploadingCount > 0 ? 'smart.assetUploading' : 'smart.assetDropCompactHint'));
+            }
+            if (emptyTitle) {
+                emptyTitle.textContent = host.label(active ? 'smart.assetDropRelease' : 'smart.assetEmptyTitle');
+            }
             if (active) host.clearCanvasDrop();
         }
 
@@ -442,13 +485,15 @@
             input.addEventListener('blur', () => finish(true));
         }
 
-        function action(attribute, name, title, item, invoke) {
-            const button = element('button', 'asset-mini-btn');
+        function action(attribute, name, title, item, invoke, extraClass = '') {
+            const button = element('button', extraClass ? `asset-card-action-btn ${extraClass}` : 'asset-card-action-btn');
             button.type = 'button';
             button.setAttribute(attribute, item.id || '');
             button.title = title;
+            button.setAttribute('aria-label', title);
             const icon = doc.createElement('i');
             icon.dataset.lucide = name;
+            icon.setAttribute('aria-hidden', 'true');
             button.append(icon);
             button.addEventListener('click', event => {
                 event.preventDefault();
@@ -469,6 +514,9 @@
             const template = doc.createElement('template');
             template.innerHTML = host.thumbnail(item);
             const thumb = template.content.querySelector('.asset-thumb');
+            const stage = element('div', 'asset-thumb-stage');
+            stage.append(template.content);
+
             const label = element('span', 'asset-name', name);
             label.title = item.name || '';
             label.dataset.renameLocalAsset = item.id || '';
@@ -477,11 +525,17 @@
                 event.stopPropagation();
                 rename();
             });
-            const meta = element('div', 'asset-meta');
-            meta.append(label,
+
+            const actions = element('div', 'asset-card-actions');
+            actions.append(
                 action('data-rename-local-asset', 'pencil', host.label('smart.assetRename'), item, rename),
-                action('data-delete-local-asset', 'trash-2', host.label('common.delete'), item, () => remove(item, card)));
-            card.append(template.content, meta);
+                action('data-delete-local-asset', 'trash-2', host.label('common.delete'), item, () => remove(item, card), 'is-danger'));
+            actions.addEventListener('mouseenter', hideHover);
+            stage.append(actions);
+
+            const meta = element('div', 'asset-meta');
+            meta.append(label);
+            card.append(stage, meta);
 
             thumb?.addEventListener('mouseenter', event => {
                 if (!item.url) return;
@@ -514,23 +568,124 @@
             return card;
         }
 
+        function searchEmptyNode() {
+            const box = element('div', 'asset-search-empty');
+            const icon = doc.createElement('i');
+            icon.dataset.lucide = 'search';
+            icon.setAttribute('aria-hidden', 'true');
+            const copy = element('span', 'asset-search-empty-text', host.label('smart.assetSearchEmpty'));
+            const clearBtn = element('button', 'asset-search-empty-btn', host.label('smart.assetSearchClear'));
+            clearBtn.type = 'button';
+            clearBtn.addEventListener('click', () => {
+                query = '';
+                if (searchInput) searchInput.value = '';
+                render();
+                searchInput?.focus();
+            });
+            box.append(icon, copy, clearBtn);
+            return box;
+        }
+
         function render(preferredFolder) {
             hideHover();
             closeSortMenu();
+            const previousFolder = folderId;
             if (preferredFolder !== undefined) folderId = preferredFolder || rootFolder;
             const folders = folderRows(listing.tree, listing.items);
             const active = folder(folders);
             folderId = active?.id || rootFolder;
+            if (folderId !== previousFolder && query) {
+                query = '';
+                if (searchInput) searchInput.value = '';
+            }
             picker.replaceChildren(...folders.map(item => new Option(item.name || host.label('smart.assetFolder'), item.id)));
             picker.value = folderId;
-            renameFolder.disabled = !active || folderId === rootFolder;
-            const cards = sortItems(active?.items || []).filter(item => !deleting.has(item.id)).map(cardFor);
-            grid.replaceChildren(...(cards.length ? cards : [element('div', 'asset-empty', '暂无本地素材，拖入图片即可保存')]));
+            const isRoot = !active || folderId === rootFolder;
+            renameFolder.disabled = isRoot;
+            const renameTip = host.label(isRoot ? 'smart.assetRenameRootDisabled' : 'smart.assetRenameFolder');
+            renameFolder.title = renameTip;
+            renameFolder.setAttribute('aria-label', renameTip);
+
+            const allItems = sortItems(active?.items || []).filter(item => !deleting.has(item.id));
+            const needle = query.trim().toLowerCase();
+            const visibleItems = needle
+                ? allItems.filter(item => String(item?.name || '').toLowerCase().includes(needle))
+                : allItems;
+            const isFolderEmpty = allItems.length === 0;
+
+            panel.classList.toggle('is-empty', isFolderEmpty);
+            grid.hidden = isFolderEmpty;
+
+            if (countBadge) {
+                countBadge.textContent = needle ? `${visibleItems.length}/${allItems.length}` : String(allItems.length);
+            }
+            if (searchRow) {
+                searchRow.hidden = !(allItems.length >= 4 || Boolean(needle));
+            }
+            if (searchClear) {
+                searchClear.hidden = !query;
+            }
+
+            if (isFolderEmpty) {
+                grid.replaceChildren();
+            } else if (visibleItems.length) {
+                grid.replaceChildren(...visibleItems.map(cardFor));
+            } else {
+                grid.replaceChildren(searchEmptyNode());
+            }
+
             host.fallbacks(grid);
             host.icons();
             updateSortUi();
         }
 
+        function openUploadPicker() {
+            if (!uploadInput) return;
+            uploadInput.value = '';
+            uploadInput.click();
+        }
+
+        dropZone?.addEventListener('click', event => {
+            const trigger = event.target.closest('[data-asset-upload-trigger]');
+            if (trigger) {
+                event.preventDefault();
+                event.stopPropagation();
+                openUploadPicker();
+                return;
+            }
+            if (!panel.classList.contains('is-empty')) {
+                event.preventDefault();
+                openUploadPicker();
+            }
+        });
+        uploadInput?.addEventListener('change', () => {
+            const files = uploadInput.files;
+            if (files && files.length) {
+                upload(files, folderPath()).catch(error => host.notify(error.message));
+            }
+            uploadInput.value = '';
+        });
+        searchInput?.addEventListener('input', () => {
+            query = searchInput.value;
+            render();
+        });
+        searchInput?.addEventListener('keydown', event => {
+            event.stopPropagation();
+            if (event.key === 'Escape' && query) {
+                event.preventDefault();
+                query = '';
+                searchInput.value = '';
+                render();
+            }
+        });
+        searchClear?.addEventListener('click', () => {
+            query = '';
+            if (searchInput) {
+                searchInput.value = '';
+                searchInput.focus();
+            }
+            render();
+        });
         picker.addEventListener('change', () => render(picker.value));
         addFolder.addEventListener('click', () => editFolder(false));
         renameFolder.addEventListener('click', () => editFolder(true));

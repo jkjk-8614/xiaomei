@@ -32,6 +32,100 @@ async function fixture(t){
     return {page, errors};
 }
 
+test('image content block errors show localized guidance on the failed node', {timeout:15000}, async t => {
+    const {page, errors} = await fixture(t);
+    await page.evaluate(() => {
+        nodes = [{id:'blocked', type:'smart-paint', x:100, y:100, images:[], runError:'没有返回图片'}];
+        viewport = {x:0, y:0, scale:1};
+        applyViewport();
+        render();
+    });
+    const failure = page.locator('[data-id="blocked"] .generation-failed-cell');
+    const message = failure.locator('.generation-failed-message');
+    const hint = failure.locator('.generation-failed-hint');
+    assert.equal(await message.innerText(), '没有返回图片');
+
+    const upstreamError = '上游生图接口错误：' + JSON.stringify({error:{
+        message:'The same content was rejected by the upstream provider with HTTP 451 within the last 24 hours. Please try again later.',
+        type:'invalid_request_error', param:'', code:'content_blocked_24h'
+    }});
+    await page.evaluate(error => {
+        nodes[0].runError = error;
+        render();
+    }, upstreamError);
+    assert.equal(await message.innerText(), '上游生图服务在过去 24 小时内拒绝过相同内容。请稍后再试。');
+    assert.match(await hint.innerText(), /content_blocked_24h/);
+    assert.equal(await failure.locator('[data-image-rerun]').isVisible(), true);
+    assert.equal(await page.evaluate(() => nodes[0].runError), upstreamError);
+
+    await page.evaluate(() => {
+        nodes[0].runError = nodes[0].runError.split(',"code"')[0];
+        StudioI18n.set('en');
+        render();
+    });
+    assert.match(await message.innerText(), /rejected the same content within the past 24 hours/);
+    assert.match(await hint.innerText(), /include error code content_blocked_24h/);
+    assert.deepEqual(errors, []);
+});
+
+test('generation errors use Chinese in the node, log and toast', {timeout:15000}, async t => {
+    const {page, errors} = await fixture(t);
+    const rawError = '上游生图接口错误：{"error":{"message":"Unsupported image format","code":"invalid_request"}}';
+    await page.evaluate(error => {
+        nodes = [{id:'failed-image', type:'smart-paint', x:100, y:100, images:[], runError:error}];
+        canvas.logs = [{id:'fixture-error', status:'failed', error, outputs:[]}];
+        viewport = {x:0, y:0, scale:1};
+        applyViewport();
+        render();
+        renderSmartCanvasLog();
+        toastGenerationError(error);
+    }, rawError);
+    const localized = '上游不支持当前文件格式。请检查参考素材或输出格式。（错误码：invalid_request）';
+    const failure = page.locator('[data-id="failed-image"] .generation-failed-message');
+    assert.equal(await failure.innerText(), localized);
+    assert.equal(await page.locator('.log-error').textContent(), localized);
+    assert.equal(await page.locator('.log-error').getAttribute('data-error'), rawError);
+    assert.equal(await page.locator('#toast').textContent(), localized);
+    assert.equal(await page.evaluate(() => nodes[0].runError), rawError);
+    assert.deepEqual(errors, []);
+});
+
+test('unrecognized English errors are translated once across saved nodes, logs and toast', {timeout:15000}, async t => {
+    const {page, errors} = await fixture(t);
+    const text = 'The gateway paused the request while rotating its certificate.';
+    const rawError = '上游生图接口错误：' + JSON.stringify({error:{message:text, code:'invalid_request'}});
+    const translated = '网关在轮换证书期间暂停了本次请求。';
+    const requests = [];
+    let deliver;
+    const ready = new Promise(resolve => { deliver = resolve; });
+    await page.route('**/api/canvas-error-translation', async route => {
+        requests.push(route.request().postDataJSON());
+        await ready;
+        await route.fulfill({json:{translation:translated}});
+    });
+    await page.evaluate(error => {
+        nodes = [{id:'translated-image', type:'smart-paint', x:100, y:100, images:[], runError:error}];
+        canvas.logs = [{id:'translated-log', status:'failed', error, outputs:[]}];
+        viewport = {x:0, y:0, scale:1};
+        applyViewport();
+        render();
+        openSmartCanvasLog();
+        toastGenerationError(error);
+    }, rawError);
+    const failure = page.locator('[data-id="translated-image"] .generation-failed-message');
+    assert.match(await failure.innerText(), /正在翻译英文报错/);
+    await page.locator('#toast').evaluate(element => element.classList.remove('show'));
+    deliver();
+    await page.waitForFunction(text => document.querySelector('.log-error')?.textContent.startsWith(text), translated);
+    const display = translated + '（错误码：invalid_request）';
+    assert.equal(await failure.textContent(), display);
+    assert.equal(await page.locator('.log-error').getAttribute('data-error'), rawError);
+    assert.equal(await page.locator('#toast.show').textContent(), display);
+    assert.equal(await page.evaluate(() => nodes[0].runError), rawError);
+    assert.deepEqual(requests, [{text}]);
+    assert.deepEqual(errors, []);
+});
+
 test('node feedback follows queue, progress, completion and failure in both themes', {timeout:40000}, async t => {
     const {page, errors} = await fixture(t);
     await page.evaluate(() => {

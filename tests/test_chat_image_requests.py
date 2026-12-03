@@ -1,4 +1,4 @@
-"""Exercise the image draft and confirmation flow through the chat API."""
+"""Exercise chat image drafts and the desktop Harness generation tools."""
 
 import asyncio
 import base64
@@ -23,6 +23,7 @@ class ChatImageRequestTests(unittest.IsolatedAsyncioTestCase):
         root = Path(stack.enter_context(TemporaryDirectory(prefix="小美聊天生图-")))
         assets = root / "素材"
         self.output = assets / "output"
+        self.input = assets / "input"
         self.output.mkdir(parents=True)
         self.history = root / "history.json"
         self.chat = {"id": "chat", "protocol": "openai", "chat_models": ["chat-fixture"]}
@@ -34,6 +35,7 @@ class ChatImageRequestTests(unittest.IsolatedAsyncioTestCase):
         self.generate = AsyncMock()
         stack.enter_context(patch.multiple(
             main, ASSETS_DIR=str(assets), OUTPUT_OUTPUT_DIR=str(self.output), OUTPUT_DIR=str(root / "legacy-output"),
+            OUTPUT_INPUT_DIR=str(self.input),
             CONVERSATION_DIR=str(root / "conversations"), HISTORY_FILE=str(self.history),
             asset_registry_register_history_record=lambda record: None,
             load_api_providers=lambda: [self.chat, primary, requested, disabled],
@@ -54,6 +56,160 @@ class ChatImageRequestTests(unittest.IsolatedAsyncioTestCase):
 
     async def send(self, message, **fields):
         return await self.client.post("/api/chat/agent", json={"message": message, "provider": "chat", **fields})
+
+    async def harness_rpc(self, method, params=None):
+        response = await self.client.post(
+            "/api/harness/image/mcp", headers={"Accept": "application/json, text/event-stream"},
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+        )
+        return response.raise_for_status().json()["result"]
+
+    async def start_harness_endpoint(self):
+        stack = AsyncExitStack()
+        self.addAsyncCleanup(stack.aclose)
+        stack.enter_context(patch.object(main.app.router, "on_startup", []))
+        stack.enter_context(patch.object(main.app.router, "on_shutdown", []))
+        await stack.enter_async_context(main.app.router.lifespan_context(main.app))
+
+    async def test_harness_tool_advertises_image_intent_and_returns_saved_image(self):
+        await self.start_harness_endpoint()
+        init = await self.harness_rpc("initialize", {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "fixture", "version": "1"},
+        })
+        self.assertIn("生成一只猫", init["instructions"])
+        self.assertIn("生成一段猫在窗边晒太阳的视频", init["instructions"])
+        tools = await self.harness_rpc("tools/list")
+        self.assertEqual([tool["name"] for tool in tools["tools"]], ["generate_image", "generate_video"])
+        self.generate.assert_not_called()
+
+        with BytesIO() as stream:
+            Image.new("RGB", (12, 12), "red").save(stream, format="PNG")
+            self.generate.return_value = ({"type": "b64", "value": base64.b64encode(stream.getvalue()).decode()}, {})
+        providers = [
+            {"id": "no-key", "primary": True, "image_models": ["other"]},
+            {"id": "images", "has_key": True, "image_models": ["configured-image"]},
+        ]
+        with patch.object(main, "public_api_providers", AsyncMock(return_value=providers)):
+            result = await self.harness_rpc("tools/call", {"name": "generate_image", "arguments": {"prompt": "生成一只猫"}})
+        self.assertFalse(result.get("isError"))
+        self.generate.assert_awaited_once_with("生成一只猫", "1024x1024", "", "configured-image", [], "images")
+        record, = json.loads(self.history.read_text(encoding="utf-8"))
+        url, = record["images"]
+        self.assertEqual(record["history_source"], "chat")
+        self.assertTrue(Path(main.output_file_from_url(url)).is_file())
+        notice, image = result["content"]
+        self.assertIn("http://127.0.0.1:3000" + url, notice["text"])
+        with Image.open(BytesIO(base64.b64decode(image["data"]))) as preview:
+            self.assertEqual(preview.size, (12, 12))
+
+    async def test_harness_tool_reports_missing_image_models_without_generating(self):
+        await self.start_harness_endpoint()
+        with patch.object(main, "public_api_providers", AsyncMock(return_value=[])):
+            result = await self.harness_rpc("tools/call", {"name": "generate_image", "arguments": {"prompt": "生成一只猫"}})
+        self.assertTrue(result["isError"])
+        self.assertIn("API 设置", result["content"][0]["text"])
+        self.generate.assert_not_called()
+        self.assertFalse(self.history.exists())
+
+    async def test_harness_video_polls_once_submitted_task_and_saves_to_history(self):
+        await self.start_harness_endpoint()
+        video_provider = {
+            "id": "video", "base_url": "https://fixture.invalid", "primary": True, "has_key": True,
+            "video_models": ["configured-video"],
+        }
+        providers = [
+            {"id": "other", "has_key": True, "video_models": ["other-video"]},
+            video_provider,
+        ]
+        prompt = "生成一段猫在窗边晒太阳的视频"
+        video_bytes = b"video fixture"
+        calls = []
+
+        def upstream(request):
+            path = request.url.path
+            calls.append((request.method, path))
+            if request.method == "POST":
+                body = json.loads(request.content)
+                self.assertEqual((body["model"], body["prompt"], body["duration"]), ("configured-video", prompt, 6))
+                return httpx.Response(200, json={"task_id": "task-123", "status": "pending"})
+            if path == "/v1/video/generations/task-123":
+                return httpx.Response(200, json={"status": "succeeded", "video_url": "https://fixture.invalid/cat.mp4"})
+            self.assertEqual(path, "/cat.mp4")
+            return httpx.Response(200, headers={"Content-Type": "video/mp4"}, content=video_bytes)
+
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(upstream)
+        with (
+            patch.object(main, "public_api_providers", AsyncMock(return_value=providers)),
+            patch.object(main, "get_api_provider", return_value=video_provider),
+            patch.object(main, "provider_env_key_value", return_value="fixture-key"),
+            patch.object(main.httpx, "AsyncClient", side_effect=lambda **args: client(transport=transport, **args)),
+        ):
+            result = await self.harness_rpc("tools/call", {
+                "name": "generate_video", "arguments": {"prompt": prompt, "duration": 6},
+            })
+        self.assertFalse(result.get("isError"), result)
+        self.assertEqual(calls, [
+            ("POST", "/v1/video/generations"), ("GET", "/v1/video/generations/task-123"), ("GET", "/cat.mp4"),
+        ])
+        self.assertIn("http://127.0.0.1:3000/static/history.html", result["content"][0]["text"])
+        record, = json.loads(self.history.read_text(encoding="utf-8"))
+        self.assertEqual((record["history_source"], record["task_id"]), ("chat", "task-123"))
+        url, = record["videos"]
+        self.assertEqual(Path(main.output_file_from_url(url)).read_bytes(), video_bytes)
+
+    async def test_harness_video_reports_pending_task_without_recording_completion(self):
+        await self.start_harness_endpoint()
+        providers = [{"id": "jimeng", "protocol": "jimeng", "video_models": ["fixture-video"]}]
+        generate = AsyncMock(side_effect=main.JimengPendingError("queued-123", "video"))
+        with (
+            patch.object(main, "public_api_providers", AsyncMock(return_value=providers)),
+            patch.object(main, "_generate_canvas_video", generate),
+        ):
+            result = await self.harness_rpc("tools/call", {"name": "generate_video", "arguments": {"prompt": "猫在窗边"}})
+        self.assertFalse(result.get("isError"), result)
+        self.assertIn("queued-123", result["content"][0]["text"])
+        generate.assert_awaited_once()
+        self.assertFalse(self.history.exists())
+
+    async def test_harness_image_to_video_passes_original_reference_and_refuses_invalid_input(self):
+        generated = self.output / "刚生成.png"
+        Image.new("RGB", (18, 10), "blue").save(generated)
+        generated_url = main.output_url_for(generated.name)
+        providers = [{"id": "video", "has_key": True, "video_models": ["configured-video"]}]
+        references = []
+
+        async def upstream(payload):
+            reference, = payload.images
+            path = Path(main.output_file_from_url(reference.url))
+            self.assertEqual(reference.role, "first_frame")
+            self.assertEqual(payload.model, "configured-video")
+            with Image.open(path) as image:
+                self.assertEqual(image.getpixel((0, 0)), (0, 0, 255))
+                self.assertEqual(image.size, (18, 10))
+            references.append(path)
+            return {"videos": ["/assets/output/video.mp4"]}
+
+        endpoint = "/api/harness/video/from-image"
+        with (
+            patch.object(main, "public_api_providers", AsyncMock(return_value=providers)),
+            patch.object(main, "_generate_canvas_video", side_effect=upstream),
+        ):
+            for fields, files in (
+                ({}, {"image": ("上传图片.png", generated.read_bytes(), "image/png")}),
+                ({"image_url": generated_url}, None),
+            ):
+                result = await self.client.post(endpoint, data={"prompt": "让图片动起来", **fields}, files=files)
+                self.assertIn("打开历史记录播放视频", result.raise_for_status().json()["message"])
+            skipped = await self.client.post(endpoint, data={"prompt": "动起来", "image_url": "https://fixture.invalid/image.png"})
+            self.assertEqual(skipped.status_code, 400)
+            damaged = await self.client.post(endpoint, data={"prompt": "动起来"}, files={"image": ("bad.png", b"not an image", "image/png")})
+            self.assertEqual(damaged.status_code, 400)
+        staged, original = references
+        self.assertFalse(staged.exists())
+        self.assertEqual(original, generated)
+        self.assertTrue(original.exists())
 
     async def test_undelivered_image_can_be_recovered_into_the_original_message(self):
         with BytesIO() as stream:

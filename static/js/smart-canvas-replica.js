@@ -305,7 +305,7 @@
     function jobsHtml(node,disabled){
         return `<section class="replica-jobs" aria-label="复刻任务">
             <ul>${node.replica.jobs.map((job,index) => showJob(job) ? `<li data-replica-job="${index}">
-                <span><strong>${esc(job.name)}</strong><small>${taskLabels[job.status] || '待查询'}${job.error ? ` · ${esc(job.error)}` : ''}</small></span>
+                <span><strong>${esc(job.name)}</strong><small>${taskLabels[job.status] || '待查询'}${job.error ? ` · ${esc(smartGenerationErrorText(job.error))}` : ''}</small></span>
                 ${['failed','cancelled'].includes(job.status) ? icon('retry','rotate-cw','重试此项',disabled) : ''}
             </li>` : '').join('')}</ul>
         </section>`;
@@ -322,7 +322,7 @@
         const {count,error} = plan(node);
         const batchPending = state.jobs.some(pending);
         const modelLabel = batchPending ? state.jobs[0]?.settings.model : '';
-        const status = state.error || (running?.ocr ? '正在识别模板文字' : running ? (running.stop ? '正在取消' : '正在生成') :
+        const status = smartGenerationErrorText(state.error) || (running?.ocr ? '正在识别模板文字' : running ? (running.stop ? '正在取消' : '正在生成') :
             !batchPending && (error || (!providers.length ? '请先在 API 设置中配置生图平台' : !run.model ? '请选择图片模型' : '')));
         const jobCount = state.jobs.length;
         const openJobCount = state.jobs.filter(showJob).length;
@@ -411,7 +411,7 @@
                 ${waiting.map(({job,index}) => `<div class="replica-output-slot" data-replica-output-job="${index}">
                     <small class="replica-output-number">第 ${index+1} 张</small>
                     ${['queued','running'].includes(job.status) ? generationProgressRingHtml(output,false,outputTask(job),false) :
-                        `<div class="replica-output-message" role="status"><strong>${esc(taskLabels[job.status] || '待查询')}</strong><span>${esc(job.error || '')}</span><small>已用 ${formatRunDuration(Math.max(0,(job.finishedAt || job.startedAt)-job.startedAt))}</small></div>`}
+                        `<div class="replica-output-message" role="status"><strong>${esc(taskLabels[job.status] || '待查询')}</strong><span>${esc(smartGenerationErrorText(job.error))}</span><small>已用 ${formatRunDuration(Math.max(0,(job.finishedAt || job.startedAt)-job.startedAt))}</small></div>`}
                 </div>`).join('')}
             </div>
             <div class="replica-output-summary" role="status">已完成 ${state.jobs.filter(job => job.status === 'succeeded').length}/${state.jobs.length} · 已用 ${batchTime(state)}</div>

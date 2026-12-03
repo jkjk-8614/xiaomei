@@ -18,11 +18,16 @@
     "desktop/main.cjs",
     "desktop/preload.cjs",
     "desktop/harness-mcp-entry.js",
+    "desktop/harness-image-video.cjs",
+    "canvas_error_translation.py",
     "desktop/harness-patches/manifest.json",
     "desktop/harness-patches/README.md",
     "desktop/harness-patches/xiaomei-adapter.patch",
     "static/index.html",
     "static/smart-canvas.html",
+    "static/commerce-analysis.html",
+    "static/js/commerce-analysis.js",
+    "static/css/commerce-ui-polish.css",
     "static/js/smart-canvas.js",
     "static/css/smart-canvas.css",
     "canvas_sku.py",
@@ -324,6 +329,11 @@
       "releaseSha256": "cd46149f13c0e186dec723164f7309be5d854e55a1cf88efa872e16b39a106f0"
     },
     {
+      "path": "canvas_error_translation.py",
+      "sourceSha256": "70481e09a09ee36cb819c1e73a47870980b047c7dee85f787e7008f04cd88a9a",
+      "releaseSha256": "70481e09a09ee36cb819c1e73a47870980b047c7dee85f787e7008f04cd88a9a"
+    },
+    {
       "path": "canvas_folder_batches.py",
       "sourceSha256": "b68bdf10f43e355d5d93bd06f3226498fdae52d79ae382ecd833e9896d36d032",
       "releaseSha256": "b68bdf10f43e355d5d93bd06f3226498fdae52d79ae382ecd833e9896d36d032"
@@ -499,6 +509,11 @@
       "releaseSha256": "faaae7a579329b215777f5c82eb1b3fa1d22982e74f961e9ad5a87641bc786e1"
     },
     {
+      "path": "desktop/harness-image-video.cjs",
+      "sourceSha256": "12d4914d094e2fc15cb688117a37435f7d1101a1609dfab072b24f0b3954b66e",
+      "releaseSha256": "12d4914d094e2fc15cb688117a37435f7d1101a1609dfab072b24f0b3954b66e"
+    },
+    {
       "path": "desktop/harness-mcp-entry.js",
       "sourceSha256": "894e9ee00ff8b8e890598b031df18afe122a050385620173691211e5e61099ab",
       "releaseSha256": "894e9ee00ff8b8e890598b031df18afe122a050385620173691211e5e61099ab"
@@ -540,8 +555,8 @@
     },
     {
       "path": "desktop/main.cjs",
-      "sourceSha256": "0450536605963882ce95328f5a71e99532cddcaade2c1aeb6965b297e615f151",
-      "releaseSha256": "0450536605963882ce95328f5a71e99532cddcaade2c1aeb6965b297e615f151"
+      "sourceSha256": "092d1f4fc2ec1291d476907df4fdb9636b83c39529929d3d0fa1eaa0b50a73b1",
+      "releaseSha256": "092d1f4fc2ec1291d476907df4fdb9636b83c39529929d3d0fa1eaa0b50a73b1"
     },
     {
       "path": "desktop/marketplace-assistant.cjs",
@@ -610,8 +625,8 @@
     },
     {
       "path": "gateway_images.py",
-      "sourceSha256": "d37bfb47cdc166ceae3e6be9d561eec5d3fac2194da6a2c2923f56de63fb8ed7",
-      "releaseSha256": "d37bfb47cdc166ceae3e6be9d561eec5d3fac2194da6a2c2923f56de63fb8ed7"
+      "sourceSha256": "c0bc46f97143fb78f9345fba5ed629a35b399df6529d9add3c450ff0a33e19d0",
+      "releaseSha256": "c0bc46f97143fb78f9345fba5ed629a35b399df6529d9add3c450ff0a33e19d0"
     },
     {
       "path": "gateway_video.py",
@@ -710,8 +725,8 @@
     },
     {
       "path": "main.py",
-      "sourceSha256": "cc098bfadfc34fe3d9407bc84571497056d116a98fbf53c73be38067c62843d3",
-      "releaseSha256": "cc098bfadfc34fe3d9407bc84571497056d116a98fbf53c73be38067c62843d3"
+      "sourceSha256": "19604395d7b85591db1ee51bcc18c43541662ef3e1883e72b5bc3d9cb1ce9677",
+      "releaseSha256": "19604395d7b85591db1ee51bcc18c43541662ef3e1883e72b5bc3d9cb1ce9677"
     },
     {
       "path": "mcp_settings.py",
@@ -840,13 +855,13 @@
     },
     {
       "path": "requirements-lock.txt",
-      "sourceSha256": "e95f0d270bbae1d0301538690cd34d7f045b5c5cc820ce9dadd9e406be9db3cb",
-      "releaseSha256": "e95f0d270bbae1d0301538690cd34d7f045b5c5cc820ce9dadd9e406be9db3cb"
+      "sourceSha256": "3c0411c34ad4977bfc14dedc514811cc795f0daf6f36159743779b7c24633ef0",
+      "releaseSha256": "3c0411c34ad4977bfc14dedc514811cc795f0daf6f36159743779b7c24633ef0"
     },
     {
       "path": "requirements.txt",
-      "sourceSha256": "fd22a98eb9badf602fb6adaafa449edab7dcf91aca64e23afc4a1a4b7c62ebd8",
-      "releaseSha256": "fd22a98eb9badf602fb6adaafa449edab7dcf91aca64e23afc4a1a4b7c62ebd8"
+      "sourceSha256": "3626bff9439f2708e0f42eeb8fe28c87ea387e178cbf3ebdfae469c4083fd4dd",
+      "releaseSha256": "3626bff9439f2708e0f42eeb8fe28c87ea387e178cbf3ebdfae469c4083fd4dd"
     },
     {
       "path": "responses_images.py",
@@ -910,43 +925,43 @@
     },
     {
       "path": "static/angle.html",
-      "sourceSha256": "0909d801c2d75bad04da4c0d2e63bc1f1f17f699af2b11afbd024b6cfd0e156c",
-      "releaseSha256": "0909d801c2d75bad04da4c0d2e63bc1f1f17f699af2b11afbd024b6cfd0e156c"
+      "sourceSha256": "217ebffd36ae630f1ca4033856f2a7e87fe2275b878298b267ca3aa0923801e1",
+      "releaseSha256": "217ebffd36ae630f1ca4033856f2a7e87fe2275b878298b267ca3aa0923801e1"
     },
     {
       "path": "static/api-settings.html",
-      "sourceSha256": "94e873da3fc1acca15960cb06fda4127bdb0f0830272ae3e3577d71a93231897",
-      "releaseSha256": "94e873da3fc1acca15960cb06fda4127bdb0f0830272ae3e3577d71a93231897"
+      "sourceSha256": "c3d5802722a078362ed049a9c7c43bb8f8b62530f1e4205292154d2e1f00ac40",
+      "releaseSha256": "c3d5802722a078362ed049a9c7c43bb8f8b62530f1e4205292154d2e1f00ac40"
     },
     {
       "path": "static/asset-manager.html",
-      "sourceSha256": "8f5323a814c707f4254140c86a3d59d8bd8b9e5d4dcb5cac76396b34e48d60f5",
-      "releaseSha256": "8f5323a814c707f4254140c86a3d59d8bd8b9e5d4dcb5cac76396b34e48d60f5"
+      "sourceSha256": "409e1785fb43fb1ef8a6fadd209d05ba16cdb50cf3773eeca49dc5ecde5eed95",
+      "releaseSha256": "409e1785fb43fb1ef8a6fadd209d05ba16cdb50cf3773eeca49dc5ecde5eed95"
     },
     {
       "path": "static/canvas-engine-preview.html",
-      "sourceSha256": "db3885ce06de4da05144fc5da262f667205edb70a846571635635148d4e8c7a6",
-      "releaseSha256": "db3885ce06de4da05144fc5da262f667205edb70a846571635635148d4e8c7a6"
+      "sourceSha256": "ca7794550e11aa28c56121d4af252476d670964fb78e8687799a7643a0868320",
+      "releaseSha256": "ca7794550e11aa28c56121d4af252476d670964fb78e8687799a7643a0868320"
     },
     {
       "path": "static/canvas-list.html",
-      "sourceSha256": "ab9d75ffc8c46760565e2b6ee223066007bf2e252dd949eb1b441e9f493a1ad4",
-      "releaseSha256": "ab9d75ffc8c46760565e2b6ee223066007bf2e252dd949eb1b441e9f493a1ad4"
+      "sourceSha256": "bec93d042416d2a9817b584a42f889b3a35bfd0343c2376aa78675d8e6f8d65f",
+      "releaseSha256": "bec93d042416d2a9817b584a42f889b3a35bfd0343c2376aa78675d8e6f8d65f"
     },
     {
       "path": "static/canvas.html",
-      "sourceSha256": "3b4d8442488bd419521591e61c2b4fbef436c16864cd7e1b1a19a6315dcc249f",
-      "releaseSha256": "3b4d8442488bd419521591e61c2b4fbef436c16864cd7e1b1a19a6315dcc249f"
+      "sourceSha256": "f8eea7fdf5d36b3d5f9071cc55d35a64ca2ce222b24dfc498ece1a34e7fa0588",
+      "releaseSha256": "f8eea7fdf5d36b3d5f9071cc55d35a64ca2ce222b24dfc498ece1a34e7fa0588"
     },
     {
       "path": "static/commerce-analysis.html",
-      "sourceSha256": "5b225f0a2d478833294464e8bb14e2d775982fc274bd1102e22b56a559be8e8f",
-      "releaseSha256": "5b225f0a2d478833294464e8bb14e2d775982fc274bd1102e22b56a559be8e8f"
+      "sourceSha256": "0b2e0778afb3b6ae3547449dbc34b29fe6a2bdc2fc38c8f83de9d7fb16cdc9ac",
+      "releaseSha256": "0b2e0778afb3b6ae3547449dbc34b29fe6a2bdc2fc38c8f83de9d7fb16cdc9ac"
     },
     {
       "path": "static/commerce.html",
-      "sourceSha256": "5d0d90514cda643ade10de5094ed73a331efcbf050d01b76b044be2e6690908c",
-      "releaseSha256": "5d0d90514cda643ade10de5094ed73a331efcbf050d01b76b044be2e6690908c"
+      "sourceSha256": "d42af3e1f8737ed6c7bd829d1eb5fabfc302f23a9a4ecf2f21c394f023c2f13f",
+      "releaseSha256": "d42af3e1f8737ed6c7bd829d1eb5fabfc302f23a9a4ecf2f21c394f023c2f13f"
     },
     {
       "path": "static/css/api-recommendations.css",
@@ -1035,8 +1050,8 @@
     },
     {
       "path": "static/css/commerce-ui-polish.css",
-      "sourceSha256": "d99e1272047e5ff74421189272bcad958acb2e8c2a7303c6c9d5a84d3933c314",
-      "releaseSha256": "d99e1272047e5ff74421189272bcad958acb2e8c2a7303c6c9d5a84d3933c314"
+      "sourceSha256": "3815e27444c5fa571a6302ba223391fb1d6747e144afd5163501b57dbcfd3a29",
+      "releaseSha256": "3815e27444c5fa571a6302ba223391fb1d6747e144afd5163501b57dbcfd3a29"
     },
     {
       "path": "static/css/commerce.css",
@@ -1050,8 +1065,8 @@
     },
     {
       "path": "static/css/fluent-ui.css",
-      "sourceSha256": "cad1a8b94dd2af97f447b18a0cac6493237b16cf24f6264b6611f0a91f66fa00",
-      "releaseSha256": "cad1a8b94dd2af97f447b18a0cac6493237b16cf24f6264b6611f0a91f66fa00"
+      "sourceSha256": "049a336bbf2411ce76a283e64771b985834baf82079873e1f48dfdaf0c1acbc1",
+      "releaseSha256": "049a336bbf2411ce76a283e64771b985834baf82079873e1f48dfdaf0c1acbc1"
     },
     {
       "path": "static/css/gpt-chat-reference.css",
@@ -1120,8 +1135,8 @@
     },
     {
       "path": "static/css/smart-canvas.css",
-      "sourceSha256": "25407fe13fc08c9e0842490420cd8e6eb0f258b45aa82f769e0c2232895ec7af",
-      "releaseSha256": "25407fe13fc08c9e0842490420cd8e6eb0f258b45aa82f769e0c2232895ec7af"
+      "sourceSha256": "ee501dd0dcbd1762150545960c3582578f0c1861b69feb92f8374f342e522536",
+      "releaseSha256": "ee501dd0dcbd1762150545960c3582578f0c1861b69feb92f8374f342e522536"
     },
     {
       "path": "static/css/smart-detail-slice.css",
@@ -1185,18 +1200,18 @@
     },
     {
       "path": "static/enhance.html",
-      "sourceSha256": "4c2e714021c161697bc6af9dd21049dd1562c94c33b03cbd30b7f7ac503caa94",
-      "releaseSha256": "4c2e714021c161697bc6af9dd21049dd1562c94c33b03cbd30b7f7ac503caa94"
+      "sourceSha256": "cef526e6c30bcaf64daa48fee20cc78a24fd1b5bc080c2cb164cb9846034389d",
+      "releaseSha256": "cef526e6c30bcaf64daa48fee20cc78a24fd1b5bc080c2cb164cb9846034389d"
     },
     {
       "path": "static/gpt-chat.html",
-      "sourceSha256": "afa4b5b4b2e1be064872ab98b7a4d0a4f595658ee5b3ab12609219a888eca475",
-      "releaseSha256": "afa4b5b4b2e1be064872ab98b7a4d0a4f595658ee5b3ab12609219a888eca475"
+      "sourceSha256": "f32a34cd210cc825be5c2037c1d59ea4193445ace7cd02706d0fa3841148bb26",
+      "releaseSha256": "f32a34cd210cc825be5c2037c1d59ea4193445ace7cd02706d0fa3841148bb26"
     },
     {
       "path": "static/history.html",
-      "sourceSha256": "1b989ddab40361f15a9b3c154f368e2c11ba0890a62914be627dbe5e2916056f",
-      "releaseSha256": "1b989ddab40361f15a9b3c154f368e2c11ba0890a62914be627dbe5e2916056f"
+      "sourceSha256": "1174b074f2bac95ad35a853a210bea0fa1e2759058da54d8836b465f6c8e5a4e",
+      "releaseSha256": "1174b074f2bac95ad35a853a210bea0fa1e2759058da54d8836b465f6c8e5a4e"
     },
     {
       "path": "static/images/RunningHub-B.png",
@@ -1315,8 +1330,8 @@
     },
     {
       "path": "static/index.html",
-      "sourceSha256": "e8f5727e1ff543dcf1491e6ca489d77d675d1c9219159fefe79515358cd52f93",
-      "releaseSha256": "e8f5727e1ff543dcf1491e6ca489d77d675d1c9219159fefe79515358cd52f93"
+      "sourceSha256": "7b93b3eedc20e88dfc008a77a2c9dce89a895364c0b4ccea86a7ed507ddedcb2",
+      "releaseSha256": "7b93b3eedc20e88dfc008a77a2c9dce89a895364c0b4ccea86a7ed507ddedcb2"
     },
     {
       "path": "static/js/api-recommendations.js",
@@ -1685,8 +1700,8 @@
     },
     {
       "path": "static/js/commerce-analysis.js",
-      "sourceSha256": "9c31c1088a3d7e81ded9a30f103257f79e2a1171cb5b5e4cce2c67532e1c9637",
-      "releaseSha256": "9c31c1088a3d7e81ded9a30f103257f79e2a1171cb5b5e4cce2c67532e1c9637"
+      "sourceSha256": "2ddffd257657bb330114fd9420199914ba13925627a6efd994072b0ae3964ad8",
+      "releaseSha256": "2ddffd257657bb330114fd9420199914ba13925627a6efd994072b0ae3964ad8"
     },
     {
       "path": "static/js/commerce-assistant-profiles.js",
@@ -1695,8 +1710,8 @@
     },
     {
       "path": "static/js/commerce-desktop-extras.js",
-      "sourceSha256": "55abad21476d7199c93e2a1c0a8e478049cb976df2db159cae1492e115beb04d",
-      "releaseSha256": "55abad21476d7199c93e2a1c0a8e478049cb976df2db159cae1492e115beb04d"
+      "sourceSha256": "0faf2bc6a86f861784251947efa2be3777d17201be7a5d8329b2342629fe3dcb",
+      "releaseSha256": "0faf2bc6a86f861784251947efa2be3777d17201be7a5d8329b2342629fe3dcb"
     },
     {
       "path": "static/js/commerce.js",
@@ -1735,8 +1750,8 @@
     },
     {
       "path": "static/js/i18n.js",
-      "sourceSha256": "63d81a685549c9c62246f9456e8d20c89c808518538e1267406fe7e3eab096e3",
-      "releaseSha256": "63d81a685549c9c62246f9456e8d20c89c808518538e1267406fe7e3eab096e3"
+      "sourceSha256": "6ef2159e298b14de4de75ac587a94d7498389c9776f5763cb14b0868dca2812f",
+      "releaseSha256": "6ef2159e298b14de4de75ac587a94d7498389c9776f5763cb14b0868dca2812f"
     },
     {
       "path": "static/js/i18n/api-settings.js",
@@ -1755,8 +1770,8 @@
     },
     {
       "path": "static/js/i18n/smart-canvas.js",
-      "sourceSha256": "c411c9efc7faa27edd3669d0f929369673fc86d35b068f13a348dc94826492d2",
-      "releaseSha256": "c411c9efc7faa27edd3669d0f929369673fc86d35b068f13a348dc94826492d2"
+      "sourceSha256": "5da504d5590ae148faf78900a94e7e43fc481600198e868de83f6fb4aba37857",
+      "releaseSha256": "5da504d5590ae148faf78900a94e7e43fc481600198e868de83f6fb4aba37857"
     },
     {
       "path": "static/js/i18n/studio.js",
@@ -1870,8 +1885,8 @@
     },
     {
       "path": "static/js/smart-canvas-card-events.js",
-      "sourceSha256": "29f0c44bf0f48750821a7dbd8b6fe14f1473a5b57095bc4e67d4766541e1e4d4",
-      "releaseSha256": "29f0c44bf0f48750821a7dbd8b6fe14f1473a5b57095bc4e67d4766541e1e4d4"
+      "sourceSha256": "6f3b9ddf7eb2883cf56a5139064e9e47ef3a85c4d5510b22abf41ad676b03bf8",
+      "releaseSha256": "6f3b9ddf7eb2883cf56a5139064e9e47ef3a85c4d5510b22abf41ad676b03bf8"
     },
     {
       "path": "static/js/smart-canvas-cascade.js",
@@ -1925,8 +1940,8 @@
     },
     {
       "path": "static/js/smart-canvas-local-assets.js",
-      "sourceSha256": "7f255610aa283dcbddc68861e32b507b78ea9cc1d2a7757b46b704785a3aa2a8",
-      "releaseSha256": "7f255610aa283dcbddc68861e32b507b78ea9cc1d2a7757b46b704785a3aa2a8"
+      "sourceSha256": "f5a4a652de7c0e6b9af46e75b30d5547e41094cf7603161e9797f4447a102c44",
+      "releaseSha256": "f5a4a652de7c0e6b9af46e75b30d5547e41094cf7603161e9797f4447a102c44"
     },
     {
       "path": "static/js/smart-canvas-loop-editor.js",
@@ -1995,8 +2010,8 @@
     },
     {
       "path": "static/js/smart-canvas-prompt-node.js",
-      "sourceSha256": "0736824632e9be2797e29c6d19defc0364f47cbed7f14da1d7a296940f86e2ae",
-      "releaseSha256": "0736824632e9be2797e29c6d19defc0364f47cbed7f14da1d7a296940f86e2ae"
+      "sourceSha256": "f57dc5722f84d4066f6425cd890f8a01438dec8225489b26cc1600b60dd99b17",
+      "releaseSha256": "f57dc5722f84d4066f6425cd890f8a01438dec8225489b26cc1600b60dd99b17"
     },
     {
       "path": "static/js/smart-canvas-reference-picker.js",
@@ -2005,8 +2020,8 @@
     },
     {
       "path": "static/js/smart-canvas-replica.js",
-      "sourceSha256": "134cd5dcdb0daf855e3e9a1308b6a80c1086c30a1d89f36375c94a3e6911dd34",
-      "releaseSha256": "134cd5dcdb0daf855e3e9a1308b6a80c1086c30a1d89f36375c94a3e6911dd34"
+      "sourceSha256": "98038067c610b831dd84e0884b219c7a7c5ce8a26a9b949139bb5f79fa95a2f7",
+      "releaseSha256": "98038067c610b831dd84e0884b219c7a7c5ce8a26a9b949139bb5f79fa95a2f7"
     },
     {
       "path": "static/js/smart-canvas-run-graph.js",
@@ -2045,8 +2060,8 @@
     },
     {
       "path": "static/js/smart-canvas.js",
-      "sourceSha256": "6f33fba3d0d98bf7a6d1f8fb809e1f78bf4b35c022f00e53ebfdb969d6966500",
-      "releaseSha256": "6f33fba3d0d98bf7a6d1f8fb809e1f78bf4b35c022f00e53ebfdb969d6966500"
+      "sourceSha256": "aef2e0f321b309840ccf42d47cedbfac8783487c6f8d29a1e35a43a2abc0f64e",
+      "releaseSha256": "aef2e0f321b309840ccf42d47cedbfac8783487c6f8d29a1e35a43a2abc0f64e"
     },
     {
       "path": "static/js/smart-color-node.js",
@@ -2120,8 +2135,8 @@
     },
     {
       "path": "static/js/xiaomei-api-errors.js",
-      "sourceSha256": "fed7650d14eb8825cd713348fc2b85c911c446f90b511fc13c70fa9f9becbc9e",
-      "releaseSha256": "fed7650d14eb8825cd713348fc2b85c911c446f90b511fc13c70fa9f9becbc9e"
+      "sourceSha256": "32d4fac7753807545cce9abd9e01f3a05c6b5e9be20b6ee35392ced6e521fd85",
+      "releaseSha256": "32d4fac7753807545cce9abd9e01f3a05c6b5e9be20b6ee35392ced6e521fd85"
     },
     {
       "path": "static/js/xiaomei-canvas-keys.js",
@@ -2200,13 +2215,13 @@
     },
     {
       "path": "static/klein.html",
-      "sourceSha256": "ccb3c015c5883d6d942de994416b17015e2484917ce11c8bb5bab93c3189753b",
-      "releaseSha256": "ccb3c015c5883d6d942de994416b17015e2484917ce11c8bb5bab93c3189753b"
+      "sourceSha256": "ed2da76c324f7c9f9695624a10e368eae0a43a8031aed61736bda78a49ba1014",
+      "releaseSha256": "ed2da76c324f7c9f9695624a10e368eae0a43a8031aed61736bda78a49ba1014"
     },
     {
       "path": "static/online.html",
-      "sourceSha256": "3dba9e9d162e365f3a38342d76477155aa202a6eac00aea20723fb2b9914a5bb",
-      "releaseSha256": "3dba9e9d162e365f3a38342d76477155aa202a6eac00aea20723fb2b9914a5bb"
+      "sourceSha256": "0d5debd2d9832bf18f95612a6efe064595396c159ccd7da18496b4c0d59a7c8e",
+      "releaseSha256": "0d5debd2d9832bf18f95612a6efe064595396c159ccd7da18496b4c0d59a7c8e"
     },
     {
       "path": "static/photocraft/.htaccess",
@@ -2305,8 +2320,8 @@
     },
     {
       "path": "static/smart-canvas.html",
-      "sourceSha256": "641d419dd1b6de42f8ce2e61ceddcf2fbd2c654a82e4ec05f0b9a26fb1c63317",
-      "releaseSha256": "641d419dd1b6de42f8ce2e61ceddcf2fbd2c654a82e4ec05f0b9a26fb1c63317"
+      "sourceSha256": "27d7f29f4e50456a3f096dffec90032e253bde9072121ba53995f3109d78e495",
+      "releaseSha256": "27d7f29f4e50456a3f096dffec90032e253bde9072121ba53995f3109d78e495"
     },
     {
       "path": "static/sw.js",
@@ -2320,13 +2335,13 @@
     },
     {
       "path": "static/task-manager.html",
-      "sourceSha256": "92a901976317b599296a6616705f692f260e144839f5a2974f26e4d197a0937a",
-      "releaseSha256": "92a901976317b599296a6616705f692f260e144839f5a2974f26e4d197a0937a"
+      "sourceSha256": "66d8bcfa55848824aee7cc3cec33d2ba9729e6e10123af3719a4534c2edcfb01",
+      "releaseSha256": "66d8bcfa55848824aee7cc3cec33d2ba9729e6e10123af3719a4534c2edcfb01"
     },
     {
       "path": "static/update-notes.json",
       "sourceSha256": "1a1a3bf638204126f3ebd0e4fc4a862e5b65349e83f5c2547911a5da24ec4f14",
-      "releaseSha256": "19ece08ed4c26a74c5f206143f614dd75abf667945032e97bdca3443cd11409d"
+      "releaseSha256": "43935a4233d4f042d4d3cd132513bef9940aa4941cec7911c47c7d707ffd70cb"
     },
     {
       "path": "static/vendor/css/fonts.css",
@@ -2395,8 +2410,8 @@
     },
     {
       "path": "static/zimage.html",
-      "sourceSha256": "010eeee9472ecbfe9d6df761b3ed6ba360c0b2c16be3337126b95f0a3e76935c",
-      "releaseSha256": "010eeee9472ecbfe9d6df761b3ed6ba360c0b2c16be3337126b95f0a3e76935c"
+      "sourceSha256": "15244a1d25329f8ee2b299b587ec0a7c9e4a14400b12de2276ce540c21f125a4",
+      "releaseSha256": "15244a1d25329f8ee2b299b587ec0a7c9e4a14400b12de2276ce540c21f125a4"
     },
     {
       "path": "storage_migration.py",
@@ -2930,8 +2945,8 @@
     },
     {
       "path": "volcengine_images.py",
-      "sourceSha256": "02b842b87c26532db3606f3496f49925647323ae4a613e47187ab09df553e597",
-      "releaseSha256": "02b842b87c26532db3606f3496f49925647323ae4a613e47187ab09df553e597"
+      "sourceSha256": "bc077b53f4b3f21a363bd8acb2dbe4e77b45159b237e40b8a9e795b4d2fa0c73",
+      "releaseSha256": "bc077b53f4b3f21a363bd8acb2dbe4e77b45159b237e40b8a9e795b4d2fa0c73"
     },
     {
       "path": "volcengine_video.py",

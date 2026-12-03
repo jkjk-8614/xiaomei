@@ -1,7 +1,33 @@
 """Request bodies for OpenAI-compatible image gateways."""
 
 from contextlib import ExitStack
+from math import gcd
 from pathlib import Path
+
+
+_SEEDREAM_55_EDIT_SIZES = {
+    (1, 1): "1024x1024",
+    (16, 9): "2048x1152",
+    (9, 16): "1152x2048",
+    (4, 3): "2048x1536",
+    (3, 4): "1536x2048",
+    (3, 2): "1536x1024",
+    (2, 3): "1024x1536",
+}
+
+
+def seedream_55_edit_payload(model, prompt, dimensions):
+    width, height = dimensions
+    divisor = gcd(width, height) or 1
+    ratio = (width // divisor, height // divisor)
+    fields = {"model": model, "prompt": prompt, "n": 1, "response_format": "b64_json"}
+    if ratio in _SEEDREAM_55_EDIT_SIZES:
+        fields["size"] = _SEEDREAM_55_EDIT_SIZES[ratio]
+    else:
+        fields["ratio"] = "auto"
+        if width and height:
+            fields["prompt"] = f"输出画幅为 {ratio[0]}:{ratio[1]}（宽高比）。\n\n{prompt}"
+    return fields
 
 
 def generation_payload(model, prompt, size, *, quality="", background=None, references=(), aspect=""):

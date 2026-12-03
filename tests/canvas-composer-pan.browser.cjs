@@ -6,7 +6,7 @@ const { chromium } = require('../tools/commerce-analysis/node_modules/playwright
 
 const root = path.resolve(__dirname, '..');
 
-test('left-dragging the canvas outside the composer closes it', { timeout: 40000 }, async t => {
+test('canvas pans close the composer and interrupted pans restore node input', { timeout: 40000 }, async t => {
     const browser = await chromium.launch({ channel: 'msedge', headless: true });
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -44,23 +44,18 @@ test('left-dragging the canvas outside the composer closes it', { timeout: 40000
     });
     await page.locator('#composer.open').waitFor({ state:'visible' });
 
-    const position = () => page.evaluate(() => {
-        const rect = composer.getBoundingClientRect();
-        return { left:rect.left, top:rect.top, styleLeft:composer.style.left, styleTop:composer.style.top, frozen:panComposerPosition, pan:panState, zoom:composer.style.zoom, parent:composer.parentElement.id, shellTransform:getComputedStyle(shell).transform, worldTransform:getComputedStyle(world).transform, viewportX:viewport.x, viewportY:viewport.y };
-    });
-    const before = await position();
-    await page.evaluate(() => {
-        shell.dispatchEvent(new MouseEvent('mousedown', { button:0, clientX:1200, clientY:750, bubbles:true, cancelable:true }));
-        window.onmousemove(new MouseEvent('mousemove', { clientX:1400, clientY:810, bubbles:true }));
-    });
-    await page.waitForTimeout(50);
-    const during = await position();
+    const viewportX = () => page.evaluate(() => viewport.x);
+    const before = await viewportX();
+    await page.mouse.move(1200, 750);
+    await page.mouse.down();
+    await page.mouse.move(1400, 810);
+    const during = await viewportX();
     assert.equal(await page.locator('#composer').evaluate(el => el.classList.contains('open')), false, 'composer stayed open while panning');
-    await page.evaluate(() => window.onmouseup(new MouseEvent('mouseup', { button:0, clientX:1400, clientY:810, bubbles:true })));
-    const after = await position();
+    await page.mouse.up();
+    const after = await viewportX();
 
-    assert.ok(Math.abs(during.viewportX - before.viewportX) > 100, 'canvas did not pan');
-    assert.ok(Math.abs(after.viewportX - before.viewportX) > 100, 'canvas did not keep the panned position');
+    assert.ok(Math.abs(during - before) > 100, 'canvas did not pan');
+    assert.equal(after, during, 'canvas keeps the panned position');
     assert.equal(await page.locator('#composer').evaluate(el => el.classList.contains('open')), false, 'composer stayed open during panning');
     const afterDragClick = await page.evaluate(() => {
         shell.dispatchEvent(new MouseEvent('click', { button:0, clientX:1400, clientY:810, bubbles:true }));
@@ -73,5 +68,33 @@ test('left-dragging the canvas outside the composer closes it', { timeout: 40000
         updateComposer();
     });
     assert.equal(await page.locator('#composer').evaluate(el => el.classList.contains('open')), true, 'reselecting should reopen the composer');
+
+    await page.evaluate(() => {
+        nodes.push({id:'pan-prompt', type:'smart-prompt', x:250, y:150, text:''});
+        viewport = {x:0, y:0, scale:1};
+        applyViewport();
+        render();
+    });
+    const input = page.locator('[data-id="pan-prompt"] .prompt-node-text');
+    for (const [index, type] of ['blur', 'pointercancel', 'mousemove'].entries()) {
+        await page.evaluate(type => {
+            const button = type === 'mousemove' ? 1 : 0;
+            const buttons = button === 1 ? 4 : 1;
+            shell.dispatchEvent(new MouseEvent('mousedown', {button, buttons, clientX:1200, clientY:750, bubbles:true}));
+            window.dispatchEvent(new MouseEvent('mousemove', {buttons, clientX:1240, clientY:780}));
+            if (!shell.classList.contains('panning')) throw new Error('Expected an active pan');
+            const previous = {...viewport};
+            if (type === 'blur') window.dispatchEvent(new Event('blur'));
+            if (type === 'pointercancel') shell.dispatchEvent(new PointerEvent('pointercancel', {bubbles:true}));
+            if (type === 'mousemove') window.dispatchEvent(new MouseEvent('mousemove', {buttons:0, clientX:1450, clientY:890}));
+            if (viewport.x !== previous.x || viewport.y !== previous.y) throw new Error('Interrupted pan moved the viewport');
+        }, type);
+        assert.equal(await page.evaluate(() => panState || shell.classList.contains('panning') || smartCanvasPanningMedia), false, type);
+        await input.click({timeout:1500});
+        assert.equal(await input.evaluate(el => document.activeElement === el), true);
+        await page.keyboard.press('End');
+        await page.keyboard.insertText('字');
+        assert.equal(await input.inputValue(), '字'.repeat(index + 1));
+    }
     assert.deepEqual(errors, []);
 });

@@ -323,7 +323,7 @@ html body textarea::placeholder {
 .smart-workflow-toggle:hover,
 .smart-prompt-toggle:hover,
 .canvas-agent-toggle:hover {
-    border-color: color-mix(in srgb, var(--studio-skin-accent, #0071e3) 3800%, transparent) !important;
+    border-color: color-mix(in srgb, var(--studio-skin-accent, #0071e3) 38%, transparent) !important;
     background: var(--apple-accent-soft) !important;
     color: var(--apple-accent) !important;
 }
@@ -832,7 +832,7 @@ body > .page > .filters {
     background: var(--apple-accent) !important;
     border-color: var(--apple-accent) !important;
     color: var(--colorNeutralForegroundOnBrand) !important;
-    box-shadow: 0 7px 16px color-mix(in srgb, var(--studio-skin-accent, #0071e3) 1800%, transparent) !important;
+    box-shadow: 0 7px 16px color-mix(in srgb, var(--studio-skin-accent, #0071e3) 18%, transparent) !important;
 }
 
 .action-btn:not(.save-btn):not(.primary-btn),
@@ -849,7 +849,7 @@ body > .page > .filters {
 .asset-btn:not(.primary):hover,
 .asset-icon-btn:hover,
 .asset-refresh-btn:hover {
-    border-color: color-mix(in srgb, var(--studio-skin-accent, #0071e3) 3600%, transparent) !important;
+    border-color: color-mix(in srgb, var(--studio-skin-accent, #0071e3) 36%, transparent) !important;
     background: var(--apple-accent-soft) !important;
     color: var(--apple-accent) !important;
 }

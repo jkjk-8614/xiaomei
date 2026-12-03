@@ -10,17 +10,17 @@
     <script src="/static/js/xiaomei-shell-kernel.js?v=1.0.21.1795425156&folder-media-merge=1"></script>
     <script src="/static/js/theme.js?v=1.0.21.1794196667"></script>
     <script src="/static/js/xiaomei-touch-input.js?v=1.0.21.1794542393"></script>
-    <script src="/static/js/i18n.js?v=1.0.21.1795443297&crop-status=1&batch-settings=2026.11.04.1&prompt-find=2026.10.24.4&detail-stitch=2026.10.17.6&upload-documents=2026.10.14.1&document-images=2026.10.14.1&prompt-layout=2026.10.15.1&alt-copy=2026.10.28.4&text-stack=2026.10.21.2&commerce-plan-hint=2026.11.02.1&asset-sort=1&prompt-shortcut=1"></script>
+    <script src="/static/js/i18n.js?v=1.0.21.1796203179&image-content-block=1&crop-status=1&batch-settings=2026.11.04.1&prompt-find=2026.10.24.4&detail-stitch=2026.10.17.6&upload-documents=2026.10.14.1&document-images=2026.10.14.1&prompt-layout=2026.10.15.1&alt-copy=2026.10.28.4&text-stack=2026.10.21.2&commerce-plan-hint=2026.11.02.1&asset-sort=1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1"></script>
     <link rel="stylesheet" href="/static/css/theme.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/canvas-editor-common.css?v=1.0.21.1794542393">
-<link rel="stylesheet" href="/static/css/smart-canvas.css?v=1.0.21.1795665027&create-menu-compact=2026.11.23.1&network-signal=1&image-reverse=2026.11.23.5&crop-status=1&v=1.0.21&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&compare-preview=2026.11.04.1&workflow-params=1&asset-sort=1&integrated=1&image-delivery-recovery=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&adaptive-grid-resize=2026.11.26.1">
+<link rel="stylesheet" href="/static/css/smart-canvas.css?v=1.0.21.1796205749&create-menu-compact=2026.11.23.1&network-signal=1&image-reverse=2026.11.23.5&crop-status=1&v=1.0.21&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&compare-preview=2026.11.04.1&workflow-params=1&asset-sort=2&integrated=1&image-delivery-recovery=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&adaptive-grid-resize=2026.11.26.1&asset-panel-ux=2026.12.02.1">
 <link rel="stylesheet" href="/static/css/smart-canvas-replica.css?v=1.0.21.1795483790&node-layout=11&copy-editor=3&template-elements=3&product-details=1&pixel-size=1&combination=3&copy-modes=2&replica-secondary=2&replica-progress=1">
 <link rel="stylesheet" href="/static/css/smart-canvas-sku.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/smart-expert-workflow.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/canvas-folder-batch.css?v=1.0.21.1789432724">
     <script src="/static/js/background-removal-bridge.js?v=1.0.21.1789009721"></script>
     <link rel="stylesheet" href="/static/vendor/fluent/tokens.css?v=1.0.21.1790178173">
-    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1795417980&agent-model-picker=2026.09.28.1&reference-layout=2026.10.19.1&skill-manager=2026.10.19.1&prompt-shortcut=1">
+    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1796204718&agent-model-picker=2026.09.28.1&reference-layout=2026.10.19.1&skill-manager=2026.10.19.1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1">
     <link rel="stylesheet" href="/static/css/smart-canvas-agent.css?v=1.0.21.1795417980&dark-model-picker=2026.10.12.2&dark-agent-contrast=2026.10.12.6&reference-picker=2026.10.19.2&agent-ui-polish=2026.10.27.2&prompt-shortcut=1">
     <link rel="stylesheet" href="/static/css/project-agent.css?v=1.0.21.1794192428&memory-layout=2026.10.19.1">
     <link rel="stylesheet" href="/static/css/canvas-multi-agent.css?v=1.0.21.1794192428">
@@ -587,39 +587,73 @@
                 <button class="workflow-transfer-link" type="button" data-smart-workflow-manage title="打开资产管理中的工作流库"><i data-lucide="settings-2"></i><span>管理收藏库</span><i data-lucide="arrow-up-right"></i></button>
             </div>
         </aside>
-        <aside id="assetPanel" class="asset-panel">
-            <div class="asset-head">
-                <div class="asset-title"><i data-lucide="library"></i><span data-i18n="smart.assetLibrary">资产库</span></div>
-                <button id="assetCloseBtn" class="asset-mini-btn" type="button" title="收起" data-i18n-title="common.close"><i data-lucide="chevron-right"></i></button>
-            </div>
-            <div class="asset-tabs">
-                <button class="asset-tab active" type="button" data-asset-tab="image" data-i18n="smart.assetImages">图片资产</button>
-            </div>
-            <div id="assetImageControls">
-                <div class="asset-library-row">
-                    <select id="assetLibrarySelect" class="asset-category-select asset-library-select" title="选择收藏库"><option value="__local_assets__">本地素材</option></select>
+        <aside id="assetPanel" class="asset-panel" aria-label="收藏库">
+            <header class="asset-head">
+                <div class="asset-title">
+                    <span class="asset-title-icon" aria-hidden="true"><i data-lucide="library"></i></span>
+                    <span class="asset-title-text" data-i18n="smart.assetLibrary">收藏库</span>
+                    <span id="assetCountBadge" class="asset-count-badge" aria-live="polite">0</span>
+                </div>
+                <div class="asset-head-actions">
                     <button id="assetSortBtn" class="asset-sort-btn" type="button" title="排序方式" data-i18n-title="smart.assetSort" aria-haspopup="menu" aria-expanded="false" aria-controls="assetSortMenu">
-                        <i data-lucide="arrow-up-down"></i><span id="assetSortLabel">修改日期 ↓</span>
+                        <i data-lucide="arrow-up-down" aria-hidden="true"></i>
+                        <span id="assetSortLabel">修改日期 ↓</span>
+                    </button>
+                    <button id="assetCloseBtn" class="asset-mini-btn asset-close-btn" type="button" title="收起" aria-label="收起" data-i18n-title="common.close">
+                        <i data-lucide="panel-right-close" aria-hidden="true"></i>
                     </button>
                 </div>
+            </header>
+            <div id="assetImageControls" class="asset-controls">
                 <div class="asset-category-row">
-                    <select id="assetCategorySelect" class="asset-category-select"></select>
-                    <button id="assetAddCategoryBtn" class="asset-mini-btn" type="button" title="新建文件夹" data-i18n-title="smart.assetNewFolder"><i data-lucide="folder-plus"></i></button>
-                    <button id="assetRenameCategoryBtn" class="asset-mini-btn" type="button" title="重命名文件夹" data-i18n-title="smart.assetRenameFolder"><i data-lucide="pencil"></i></button>
+                    <div class="asset-folder-picker">
+                        <i class="asset-folder-icon" data-lucide="folder" aria-hidden="true"></i>
+                        <select id="assetCategorySelect" class="asset-category-select" aria-label="当前文件夹"></select>
+                        <i class="asset-folder-chevron" data-lucide="chevron-down" aria-hidden="true"></i>
+                    </div>
+                    <div class="asset-folder-actions">
+                        <button id="assetAddCategoryBtn" class="asset-mini-btn asset-toolbar-btn" type="button" title="新建文件夹" aria-label="新建文件夹" data-i18n-title="smart.assetNewFolder"><i data-lucide="folder-plus" aria-hidden="true"></i></button>
+                        <button id="assetRenameCategoryBtn" class="asset-mini-btn asset-toolbar-btn" type="button" title="重命名文件夹" aria-label="重命名文件夹" data-i18n-title="smart.assetRenameFolder"><i data-lucide="pencil" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+                <div id="assetSearchRow" class="asset-search-row" hidden>
+                    <i class="asset-search-icon" data-lucide="search" aria-hidden="true"></i>
+                    <input id="assetSearchInput" class="asset-search-input" type="search" placeholder="筛选当前文件夹素材…" data-i18n-placeholder="smart.assetSearchPlaceholder" autocomplete="off" aria-label="筛选当前文件夹素材">
+                    <button id="assetSearchClear" class="asset-search-clear" type="button" title="清空筛选" aria-label="清空筛选" data-i18n-title="smart.assetSearchClear" hidden><i data-lucide="x" aria-hidden="true"></i></button>
                 </div>
             </div>
             <div id="assetSortMenu" class="asset-sort-menu" role="menu" aria-labelledby="assetSortBtn" hidden>
+                <div class="asset-sort-group-label" data-i18n="smart.assetSortGroupField">排序依据</div>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort="name"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortName">名称</span></button>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort="modified"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortModified">修改日期</span></button>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort="created"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortCreated">创建日期</span></button>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort="used"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortUsed">使用日期</span></button>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort="size"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortSize">文件大小</span></button>
                 <div class="asset-sort-separator" role="separator"></div>
+                <div class="asset-sort-group-label" data-i18n="smart.assetSortGroupOrder">排列顺序</div>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort-order="asc"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortAsc">升序</span></button>
                 <button type="button" role="menuitemradio" aria-checked="false" data-asset-sort-order="desc"><span class="asset-sort-check"><i data-lucide="check"></i></span><span data-i18n="smart.assetSortDesc">降序</span></button>
             </div>
-            <div id="assetDropZone" class="asset-drop-zone" data-i18n="smart.assetDropHint">把画布图片拖到这里保存到当前文件夹</div>
-            <div id="assetGrid" class="asset-grid"></div>
+            <div class="asset-body">
+                <div id="assetDropZone" class="asset-drop-zone" role="region" aria-label="拖入或上传图片到当前文件夹">
+                    <div class="asset-drop-compact">
+                        <span class="asset-drop-compact-icon" aria-hidden="true"><i data-lucide="image-plus"></i></span>
+                        <span class="asset-drop-compact-text" data-asset-drop-text data-i18n="smart.assetDropCompactHint">拖入画布或本地图片</span>
+                        <button class="asset-drop-compact-action" type="button" data-asset-upload-trigger data-i18n="smart.assetUploadShort">上传</button>
+                    </div>
+                    <div class="asset-drop-empty">
+                        <div class="asset-drop-empty-badge" aria-hidden="true"><i data-lucide="image-plus"></i></div>
+                        <div class="asset-drop-empty-title" data-asset-empty-title data-i18n="smart.assetEmptyTitle">当前文件夹暂无素材</div>
+                        <p class="asset-drop-empty-desc" data-asset-empty-desc data-i18n="smart.assetEmptyDesc">将画布图片或本地图片拖到这里，即可保存并随时拖回画布复用</p>
+                        <button class="asset-upload-btn" type="button" data-asset-upload-trigger>
+                            <i data-lucide="upload" aria-hidden="true"></i>
+                            <span data-i18n="smart.assetUploadLocal">上传本地图片</span>
+                        </button>
+                    </div>
+                </div>
+                <input id="assetUploadInput" type="file" accept="image/*" multiple hidden>
+                <div id="assetGrid" class="asset-grid"></div>
+            </div>
         </aside>
         <div id="assetDialogBackdrop" class="asset-dialog-backdrop" hidden>
             <div class="asset-dialog">
@@ -1114,7 +1148,7 @@
     <script src="/static/js/smart-canvas-data-video.js?v=1.0.21.1794192428&v=1.0.21&connect-types=3&product-retouch-node=2026.11.03.1"></script>
 <script src="/static/js/generation-notifications.js?v=1.0.21.1787131165"></script>
 <script src="/static/js/xiaomei-dispatch-kernel.js?v=1.0.21.1794194822"></script>
-<script src="/static/js/xiaomei-api-errors.js?v=1.0.21.1794542393"></script>
+<script src="/static/js/xiaomei-api-errors.js?v=1.0.21.1796203348&zh-errors=3"></script>
 <script src="/static/js/image-task-client.js?v=1.0.21.1794542393&xmDispatch=1"></script>
     <script src="/static/js/canvas-editor-core.js?v=1.0.21.1794542393&clipboard=1"></script>
       <script src="/static/js/outpaint-geometry.js?v=1.0.21.1790090615"></script>
@@ -1124,7 +1158,7 @@
       <script src="/static/js/workflow-save-dialog.js?v=1.0.21.1791365029"></script>
       <script src="/static/js/smart-expert-workflow.js?v=1.0.21.1794192428"></script>
        <script src="/static/js/smart-canvas-sku.js?v=1.0.21.1794192428&batch-text-model=2026.11.05.1"></script>
-       <script src="/static/js/smart-canvas-replica.js?v=1.0.21.1795483790&node-layout=11&output-node=1&keep-copy=2&copy-editor=3&poster-ocr=1&ordered-pairs=1&multi-product=1&scene-lighting=1&template-elements=3&product-details=1&pixel-size=1&combination=3&copy-modes=2&replica-secondary=2&replica-progress=1"></script>
+       <script src="/static/js/smart-canvas-replica.js?v=1.0.21.1796202670&zh-errors=1&node-layout=11&output-node=1&keep-copy=2&copy-editor=3&poster-ocr=1&ordered-pairs=1&multi-product=1&scene-lighting=1&template-elements=3&product-details=1&pixel-size=1&combination=3&copy-modes=2&replica-secondary=2&replica-progress=1"></script>
        <script src="/static/js/xiaomei-viewport-kernel.js?v=1.0.21.1794194822"></script>
        <script src="/static/js/xiaomei-node-kernel.js?v=1.0.21.1794194822"></script>
        <script src="/static/js/xiaomei-history-kernel.js?v=1.0.21.1794194822"></script>
@@ -1151,7 +1185,7 @@
        <script src="/static/js/smart-canvas-output.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/canvas-drop-data.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/canvas-asset-inbox.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas-local-assets.js?v=1.0.21.1795425160&asset-inbox=1&asset-sort=1&folder-media-merge=1"></script>
+       <script src="/static/js/smart-canvas-local-assets.js?v=1.0.21.1796203291&asset-inbox=1&asset-sort=1&folder-media-merge=1&asset-panel-ux=2026.12.02.1"></script>
        <script src="/static/js/smart-canvas-group-layout.js?v=1.0.21.1795665333&adaptive-grid-resize=2026.11.26.1"></script>
        <script src="/static/js/smart-canvas-workflow-transfer.js?v=1.0.21.1794562795&import-timeout=1"></script>
        <script src="/static/js/smart-canvas-loop-editor.js?v=1.0.21.1794542393"></script>
@@ -1164,15 +1198,15 @@
        <script src="/static/js/smart-canvas-prompt-content.js?v=1.0.21.1795422906&generation-edit=2026.11.23.1&caret=1"></script>
        <script src="/static/js/smart-canvas-prompt-mentions.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-prompt-execution.js?v=1.0.21.1795413324&image-reverse=2026.11.23.2"></script>
-       <script src="/static/js/smart-canvas-prompt-node.js?v=1.0.21.1795437954&image-reverse=2026.11.23.5"></script>
+       <script src="/static/js/smart-canvas-prompt-node.js?v=1.0.21.1796202670&zh-errors=1&image-reverse=2026.11.23.5"></script>
        <script src="/static/js/smart-canvas-agent-execution.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-text-fields.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas-card-events.js?v=1.0.21.1794542393&video-cancel=2026.11.13.1"></script>
+       <script src="/static/js/smart-canvas-card-events.js?v=1.0.21.1796175044&video-cancel=2026.11.13.1&text-focus=2026.12.02.1"></script>
        <script src="/static/js/smart-canvas-node-media.js?v=1.0.21.1795665026&adaptive-grid-resize=2026.11.26.1"></script>
        <script src="/static/js/smart-canvas-groups.js?v=1.0.21.1795665025&ungroup-layout=2026.11.23.1&adaptive-grid-resize=2026.11.26.1"></script>
        <script src="/static/js/smart-canvas-workflow-params.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/canvas-engine-gray.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas.js?v=1.0.21.1795674935&brush-output=1&create-menu-compact=2026.11.23.1&ungroup-layout=2026.11.23.1&generation-edit=2026.11.23.1&drop-preview=2026.11.23.1&image-reverse=2026.11.24.1&detail-slice=2026.11.23.1&preview-fallback=1&crop-status=1&video-6789=2026.11.30.1&v=1.0.21&batch-copy-links=2026.11.05.1&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&commerce-plan-hint=2026.11.26.1&sku=2026.11.03.11&template-start=2026.11.02.1&batch-remove=2026.11.02.1&batch-replan=2026.11.03.1&batch-font=2026.11.03.1&prompt-edit=2026.11.03.1&batch-link=2026.11.03.1&product-retouch-node=2026.11.04.4&compare-slider=2026.11.04.1&replica=2026.11.05.3&comfy-run-status=2026.11.04.1&batch-preview-nav=2026.11.04.1&batch-order=2026.11.04.1&image-result-recovery=2026.11.23.1&batch-stop=2026.11.05.1&gif-output=2026.11.06.1&svg-output=2026.11.06.1&batch-text-model=2026.11.05.1&agent-text-model=2026.11.05.1&batch-main-copy=2026.11.05.1&batch-copy-follow=2026.11.13.1&batch-task-resume=1&source-ratio=2026.11.13.1&repair-node=2026.11.06.1&ai-render-roles=2026.11.06.1&group-batch=2026.11.06.1&xmViewportKernel=1&xmNodes=1&xmHistory=1&xmDocument=1&xmDispatch=1&loop-editor=1&node-drop=1&parameter-controls=1&generation-references=1&thumbnails=1&thumbnail-gestures=1&connection-eraser=1&thumbnail-drag=1&prompt-content=1&prompt-execution=1&prompt-node=1&agent-execution=1&prompt-mentions=1&text-fields=1&card-events=1&node-media=1&groups=1&workflow-params=1&asset-inbox=1&video-cancel=2026.11.13.1&video-caps=2026.11.13.1&integrated=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&replica-secondary=2&replica-progress=1&adaptive-grid-resize=2026.11.26.1"></script>
+       <script src="/static/js/smart-canvas.js?v=1.0.21.1796203348&zh-errors=3&image-content-block=1&seedream-55-presets=1&nano-banana-21-ratios=1&image-request-error=1&brush-output=1&create-menu-compact=2026.11.23.1&ungroup-layout=2026.11.23.1&generation-edit=2026.11.23.1&drop-preview=2026.11.23.1&image-reverse=2026.11.24.1&detail-slice=2026.11.23.1&preview-fallback=1&crop-status=1&video-6789=2026.11.30.1&v=1.0.21&batch-copy-links=2026.11.05.1&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&commerce-plan-hint=2026.11.26.1&sku=2026.11.03.11&template-start=2026.11.02.1&batch-remove=2026.11.02.1&batch-replan=2026.11.03.1&batch-font=2026.11.03.1&prompt-edit=2026.11.03.1&batch-link=2026.11.03.1&product-retouch-node=2026.11.04.4&compare-slider=2026.11.04.1&replica=2026.11.05.3&comfy-run-status=2026.11.04.1&batch-preview-nav=2026.11.04.1&batch-order=2026.11.04.1&image-result-recovery=2026.11.23.1&batch-stop=2026.11.05.1&gif-output=2026.11.06.1&svg-output=2026.11.06.1&batch-text-model=2026.11.05.1&agent-text-model=2026.11.05.1&batch-main-copy=2026.11.05.1&batch-copy-follow=2026.11.13.1&batch-task-resume=1&source-ratio=2026.11.13.1&repair-node=2026.11.06.1&ai-render-roles=2026.11.06.1&group-batch=2026.11.06.1&xmViewportKernel=1&xmNodes=1&xmHistory=1&xmDocument=1&xmDispatch=1&loop-editor=1&node-drop=1&parameter-controls=1&generation-references=1&thumbnails=1&thumbnail-gestures=1&connection-eraser=1&thumbnail-drag=1&prompt-content=1&prompt-execution=1&prompt-node=1&agent-execution=1&prompt-mentions=1&text-fields=1&card-events=1&node-media=1&groups=1&workflow-params=1&asset-inbox=1&video-cancel=2026.11.13.1&video-caps=2026.11.13.1&integrated=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&replica-secondary=2&replica-progress=1&adaptive-grid-resize=2026.11.26.1&pan-text-focus=2026.12.02.1"></script>
     <link rel="stylesheet" href="/static/css/smart-detail-slice.css?v=1.0.21.1795424924">
     <script src="/static/js/smart-detail-slice.js?v=1.0.21.1795756693"></script>
     <link rel="stylesheet" href="/static/css/smart-image-vectorizer.css?v=1.0.21.1794192428">
