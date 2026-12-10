@@ -203,7 +203,7 @@ body:not(.studio-theme-dark) {
 }
 
 /* 通用控件 */
-html body input,
+html body input:not([type="range"]):not([type="color"]):not([type="checkbox"]):not([type="radio"]),
 html body textarea,
 html body select,
 .nano-input,
@@ -219,7 +219,7 @@ html body select,
     transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
 }
 
-html body input:hover,
+html body input:not([type="range"]):not([type="color"]):not([type="checkbox"]):not([type="radio"]):hover,
 html body textarea:hover,
 html body select:hover,
 .nano-input:hover,
@@ -228,7 +228,7 @@ html body select:hover,
     border-color: color-mix(in srgb, var(--studio-skin-accent, #0071e3) 3600%, transparent) !important;
 }
 
-html body input:focus,
+html body input:not([type="range"]):not([type="color"]):not([type="checkbox"]):not([type="radio"]):focus,
 html body textarea:focus,
 html body select:focus,
 .nano-input:focus,
@@ -2755,7 +2755,8 @@ html[data-studio-skin] body .shell .composer.comfy-run-only > .composer-card > .
         outline-offset: 2px !important;
     }
     :is(.canvas-agent-skill-quick-search, .canvas-agent-skill-search) input:focus-visible,
-    .compress-input-group :is(input, select):focus-visible {
+    .compress-input-group :is(input, select):focus-visible,
+    .outpaint-prompt-wrap input.outpaint-prompt:focus-visible {
         outline: none !important;
     }
     .compress-input-group :is(input, select) {
@@ -3024,5 +3025,91 @@ html[data-studio-skin="warm"]:not(.studio-theme-dark) .recommend-guide-save-btn:
     html.studio-theme-dark[data-studio-skin] body .paint-node-main,
     html.studio-theme-dark[data-studio-skin] body .paint-node-main :is(svg, i) {
         color: #fff !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) .image-edit-mode button {
+        font-size: .8125rem !important;
+        font-weight: var(--fontWeightMedium) !important;
+        border-radius: var(--borderRadiusLarge) !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) .image-edit-mode button.active {
+        font-weight: var(--fontWeightSemibold) !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) :is(.edit-seg-btn, .image-edit-tools .image-edit-btn) {
+        font-size: .8125rem !important;
+        font-weight: var(--fontWeightMedium) !important;
+        border-radius: var(--borderRadiusMedium) !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) :is(.edit-seg-btn.active, .edit-size-preset.active) {
+        font-weight: var(--fontWeightSemibold) !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) .brush-swatch {
+        border-radius: 999px !important;
+        padding: 0 !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) :is(.edit-size-preset, .image-edit-zoom-group button) {
+        font-size: .75rem !important;
+        font-weight: var(--fontWeightSemibold) !important;
+        border-radius: var(--borderRadiusMedium) !important;
+    }
+    .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) .image-edit-actions .image-edit-btn {
+        font-size: .8125rem !important;
+        font-weight: var(--fontWeightSemibold) !important;
+        border-radius: var(--borderRadiusMedium) !important;
+    }
+    html.studio-theme-dark[data-studio-skin] body .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) .image-edit-actions .image-edit-btn.primary {
+        background: #f5f5f5 !important;
+        border-color: #f5f5f5 !important;
+        color: #17171a !important;
+    }
+    html.studio-theme-dark[data-studio-skin] body .image-edit-modal:not(.compress-mode):not(.ocr-redesign):not(.smart-edit-redesign):not(.outpaint-redesign) .image-edit-actions .image-edit-btn.primary:hover:not(:disabled) {
+        background: #ffffff !important;
+        border-color: #ffffff !important;
+        color: #17171a !important;
+    }
+    .image-edit-modal.outpaint-redesign .image-edit-mode button {
+        font-size: .8125rem !important;
+        font-weight: var(--fontWeightMedium) !important;
+        border-radius: var(--borderRadiusLarge) !important;
+    }
+    .image-edit-modal.outpaint-redesign .image-edit-mode button.active {
+        font-weight: var(--fontWeightSemibold) !important;
+    }
+    html body .image-edit-modal.outpaint-redesign .outpaint-prompt-wrap input.outpaint-prompt,
+    html body .image-edit-modal.outpaint-redesign .outpaint-prompt-wrap input.outpaint-prompt:hover,
+    html body .image-edit-modal.outpaint-redesign .outpaint-prompt-wrap input.outpaint-prompt:focus,
+    html body .image-edit-modal.outpaint-redesign .outpaint-prompt-wrap input.outpaint-prompt:focus-visible {
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+    .image-edit-modal.outpaint-redesign :is(.outpaint-tool-btn, .outpaint-bar-btn, .outpaint-scale-btn, .outpaint-resolution-option) {
+        font-size: .75rem !important;
+        font-weight: var(--fontWeightMedium) !important;
+        border-radius: var(--borderRadiusMedium) !important;
+    }
+    .image-edit-modal.outpaint-redesign :is(.outpaint-scale-btn.active, .outpaint-resolution-option.active, .outpaint-ratio-option.active) {
+        font-weight: var(--fontWeightSemibold) !important;
+    }
+    .image-edit-modal.outpaint-redesign .outpaint-run-btn {
+        font-size: .8125rem !important;
+        font-weight: var(--fontWeightSemibold) !important;
+        border-radius: var(--borderRadiusMedium) !important;
+    }
+    html.studio-theme-dark[data-studio-skin] body .image-edit-modal.outpaint-redesign .outpaint-run-btn {
+        background: #f5f5f5 !important;
+        border-color: #f5f5f5 !important;
+        color: #17171a !important;
+    }
+    html.studio-theme-dark[data-studio-skin] body .image-edit-modal.outpaint-redesign .outpaint-run-btn:hover:not(:disabled) {
+        background: #ffffff !important;
+        border-color: #ffffff !important;
+        color: #17171a !important;
+    }
+    html.studio-theme-dark[data-studio-skin] body .image-edit-modal.outpaint-redesign .outpaint-resolution-option.active {
+        background: #f5f5f5 !important;
+        border-color: #f5f5f5 !important;
+        color: #17171a !important;
     }
 }

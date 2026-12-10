@@ -88,7 +88,7 @@
                     if (!result.images?.length) throw new Error('所选模型没有返回图片');
                     return {...result, url: result.images[0], model, provider_id: provider.id};
                 }
-                if (['failed', 'cancelled', 'jimeng_pending'].includes(task.status)) throw new Error(task.error || task.message || '生图任务未完成，请到任务记录查看');
+                if (['unknown', 'failed', 'cancelled', 'jimeng_pending'].includes(task.status)) throw new Error(task.error || task.message || '生图任务未完成，请到任务记录查看');
                 await new Promise(resolve => setTimeout(resolve, 1500));
             }
         },

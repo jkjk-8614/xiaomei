@@ -497,14 +497,17 @@ let imageEditMode = 'crop';
 let imageEditModeTouched = false;
 let smartEditRevision = 0;
 let gridJoinGroupId = '';
+let smartEditSpacePanning = false;
 const smartImageEditor = XiaomeiSmartImageEditor.create({
     state:() => cropState,
     mode:() => imageEditMode,
     current:currentEditImage,
     owner:() => canvas,
     visible:() => imageEditModal.classList.contains('open'),
+    panning:() => smartEditSpacePanning,
     exceedsFourK:exceedsFourKStandard,
-    outpaint:() => ({ratio:outpaintRatioInfo().ratio, scale:outpaintScalePreset}),
+    outpaint:() => ({ratio:outpaintRatioInfo().ratio, scale:outpaintScalePreset, resolution:outpaintResolutionPreset}),
+    outpaintChanged:info => syncOutpaintLiveMeta(info),
     resizeDrawing:() => resizeEditDrawCanvas(),
     refreshGrid:() => refreshGridSplitPreview(),
     gridJoin:() => smartGrid.joining(),
@@ -5418,7 +5421,9 @@ function sanitizeSmartApiSelection(target=settings){
         if(models.length && !models.includes(target.model)) target.model = models[0] || '';
     }
     if((target.engine || 'api') === 'api' && (target.apiKind || 'image') !== 'video'){
-        const allowAuto = isGptImageAutoSizeModel(target.model);
+        const fixed = imageModelOptions(target)?.fixed_resolution;
+        const allowAuto = allowsAutoImageResolution(target);
+        if(fixed && target.resolution !== 'custom') target.resolution = fixed;
         if(!target.resolution) target.resolution = allowAuto ? defaultSmartApiResolution(target.model) : '1k';
         if(!allowAuto && target.resolution === 'auto') target.resolution = '1k';
     }
@@ -5775,9 +5780,27 @@ function seedream55Sizes(config=settings, prefix=''){
     return !prefix && isApiLikeEngine(config.engine) && config.apiKind !== 'video'
         && seedream55Presets?.models?.includes(config.model) ? seedream55Presets.sizes : null;
 }
+function imageModelOptions(config=settings, prefix=''){
+    if(prefix || config.engine !== 'api' || config.apiKind === 'video') return null;
+    return apiProviders.find(provider => provider.id === config.provider_id)?.image_model_options?.[config.model] || null;
+}
+function allowsAutoImageResolution(config=settings, prefix=''){
+    return !prefix && config.engine === 'api' && config.apiKind !== 'video'
+        && !imageModelOptions(config, prefix)?.fixed_resolution && isGptImageAutoSizeModel(config.model);
+}
+function imageModelPresetSizes(config=settings, prefix=''){
+    return imageModelOptions(config, prefix)?.preset_sizes || seedream55Sizes(config, prefix);
+}
 function imagePresetResolutions(config=settings, prefix=''){
-    const sizes = seedream55Sizes(config, prefix);
-    return sizes ? [...Object.keys(sizes), '4k'] : ['1k','2k','4k'];
+    const options = imageModelOptions(config, prefix);
+    if(options?.fixed_resolution) return [options.fixed_resolution];
+    const seedream = seedream55Sizes(config, prefix);
+    if(seedream) return [...Object.keys(seedream), '4k'];
+    return ['1k','2k','4k', ...Object.keys(options?.preset_sizes || {})];
+}
+function availableImageResolution(resolution, config=settings, prefix=''){
+    if(smartConfigReady && resolution === '8k' && !imageModelPresetSizes(config, prefix)?.['8k']) return '4k';
+    return resolution;
 }
 function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSizeValue='', modelSizes=null){
     if(resolutionValue === 'auto') return 'auto';
@@ -5786,6 +5809,12 @@ function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSi
     const presets = modelSizes?.[resolutionKey];
     const presetRatio = SMART_RATIO_VALUE_MAP[ratioValue || 'square'];
     const parsed = parseRatioValue(presetRatio || customRatioValue);
+    if(presets && resolutionKey === '8k'){
+        const ratio = parsed || 1;
+        const closest = Object.keys(presets).reduce((best, label) =>
+            Math.abs(parseRatioValue(label) - ratio) < Math.abs(parseRatioValue(best) - ratio) ? label : best);
+        return presets[closest];
+    }
     if(presets && ratioValue !== 'source'){
         const matched = presets[presetRatio] || (parsed && Object.entries(presets).find(([label]) => parseRatioValue(label) === parsed)?.[1]);
         if(matched) return matched;
@@ -5864,10 +5893,13 @@ function normalizeGptImage2Size(value){
 function normalizeApiSizeSettings(prefix=''){
     const ratioKey = prefix ? `${prefix}Ratio` : 'ratio';
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
-    const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && isGptImageAutoSizeModel(settings.model);
+    const allowAuto = allowsAutoImageResolution(settings, prefix);
+    const fixed = imageModelOptions(settings, prefix)?.fixed_resolution;
+    if(fixed && settings[resKey] !== 'custom') settings[resKey] = fixed;
     if(!settings[resKey]) settings[resKey] = allowAuto ? defaultSmartApiResolution(settings.model) : '1k';
     if(!allowAuto && settings[resKey] === 'auto') settings[resKey] = '1k';
     if(smartConfigReady && settings[resKey] === '1.5k' && !seedream55Sizes(settings, prefix)) settings[resKey] = '2k';
+    settings[resKey] = availableImageResolution(settings[resKey], settings, prefix);
     if(settings[resKey] === 'auto' && !settings[ratioKey]) settings[ratioKey] = 'square';
     if(!prefix && settings.engine === 'api' && settings.apiKind !== 'video'
         && !['custom','source'].includes(settings[ratioKey])
@@ -6441,7 +6473,8 @@ function sizePickerScope(prefix=''){
     return 'preset';
 }
 function sizePickerDefaultResolution(prefix=''){
-    const value = (!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model) : '1k';
+    const value = imageModelOptions(settings, prefix)?.fixed_resolution
+        || ((!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model) : '1k');
     return value === 'auto' ? '1k' : value;
 }
 function seedCustomRatioPicker(prefix=''){
@@ -6453,7 +6486,7 @@ function seedCustomRatioPicker(prefix=''){
     const resolutions = imagePresetResolutions(settings, prefix);
     const resolution = resolutions.includes(settings[resKey]) ? settings[resKey] : '1k';
     if(!settings[ratioWidthKey] || !settings[ratioHeightKey]){
-        const modelSizes = seedream55Sizes(settings, prefix);
+        const modelSizes = imageModelPresetSizes(settings, prefix);
         const ratio = settings[ratioKey] || 'square';
         const knownRatio = modelSizes && SMART_RATIO_VALUE_MAP[ratio];
         const parsed = parseSizeValue(knownRatio ? knownRatio.replace(':','x') : apiImageSize(ratio, resolution, settings[ratioValueKey], '', modelSizes));
@@ -6505,7 +6538,7 @@ function formatGenerationSize(size){
 function mappedGenerationSize(resolution, ratio, prefix=''){
     if(!parseRatioValue(ratio)) return '';
     const selectedRatio = settings[prefix ? `${prefix}Ratio` : 'ratio'];
-    const size = apiImageSize(selectedRatio === 'source' ? 'source' : 'custom', resolution, ratio, '', seedream55Sizes(settings, prefix));
+    const size = apiImageSize(selectedRatio === 'source' ? 'source' : 'custom', resolution, ratio, '', imageModelPresetSizes(settings, prefix));
     return formatGenerationSize(!prefix && isGptImageAutoSizeModel(settings.model) ? normalizeGptImage2Size(size) : size);
 }
 function generationSettingsSummary(prefix=''){
@@ -6530,11 +6563,11 @@ function renderGenerationSettingsControl(prefix='', includeSource=false){
     const resKey = prefix ? `${prefix}Resolution` : 'resolution';
     const customRatioKey = prefix ? `${prefix}CustomRatio` : 'customRatio';
     if(settings[ratioKey] === 'source') applySourceRatioToSettings(prefix);
-    const modelSizes = seedream55Sizes(settings, prefix);
+    const modelSizes = imageModelPresetSizes(settings, prefix);
     const currentRes = settings[resKey] || ((!prefix && settings.engine === 'api') ? defaultSmartApiResolution(settings.model) : '1k');
     const currentRatio = settings[ratioKey] || 'square';
     const currentCustomRatio = settings[customRatioKey] || (currentRatio === 'source' ? sourceImageRatioLabel(prefix) : '');
-    const allowAuto = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && isGptImageAutoSizeModel(settings.model);
+    const allowAuto = allowsAutoImageResolution(settings, prefix);
     const ratios = smartRatioPickerOptions(prefix, includeSource).map(([value, label, sub]) => value === 'source'
         ? [value, '适配输入', '参考图比例']
         : [value, label, sub]);
@@ -7100,7 +7133,7 @@ function setSmartSizeScope(prefix, scope){
     const resolution = prefix ? prefix + 'Resolution' : 'resolution';
     const ratio = prefix ? prefix + 'Ratio' : 'ratio';
     if(scope === 'auto'){
-        const supported = !prefix && settings.engine === 'api' && settings.apiKind !== 'video' && isGptImageAutoSizeModel(settings.model);
+        const supported = allowsAutoImageResolution(settings, prefix);
         if(!supported) return;
         settings[resolution] = 'auto';
         settings[ratio] ||= 'square';
@@ -7793,14 +7826,23 @@ function collabMemberActivity(member){
     }
     return collabRoleText(member);
 }
+function setCollabPanelOpen(open){
+    if(canvasCollabPanel) canvasCollabPanel.hidden = !open;
+    canvasCollabToggle?.setAttribute('aria-expanded', String(open));
+}
 function renderCollabMembers(){
     if(!canvasCollabStatus || !canvasCollabMemberList) return;
-    const members = [...collabMembers.values()].sort((a, b) => {
+    const members = [...collabMembers.values()];
+    canvasCollabStatus.hidden = !collabConnected || !members.some(member => String(member.id) !== collabMemberId);
+    if(canvasCollabStatus.hidden){
+        setCollabPanelOpen(false);
+        return;
+    }
+    members.sort((a, b) => {
         if(String(a.id) === String(collabMemberId)) return -1;
         if(String(b.id) === String(collabMemberId)) return 1;
         return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
     });
-    canvasCollabStatus.hidden = !collabConnected;
     canvasCollabToggle?.querySelector('[data-collab-count]')?.replaceChildren(document.createTextNode(String(members.length)));
     if(canvasCollabNameInput && document.activeElement !== canvasCollabNameInput) canvasCollabNameInput.value = collabName;
     canvasCollabMemberList.innerHTML = members.length ? members.map(member => {
@@ -8003,13 +8045,10 @@ function initCollabUi(){
     if(canvasCollabToggle && canvasCollabStatus) {
         canvasCollabToggle?.addEventListener('click', () => {
             const open = canvasCollabPanel?.hidden !== false;
-            if(canvasCollabPanel) canvasCollabPanel.hidden = !open;
-            canvasCollabToggle?.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if(open) closeSmartCanvasFeaturePanels('collab');
+            setCollabPanelOpen(open);
         });
-        canvasCollabPanelClose?.addEventListener('click', () => {
-            if(canvasCollabPanel) canvasCollabPanel.hidden = true;
-            canvasCollabToggle?.setAttribute('aria-expanded', 'false');
-        });
+        canvasCollabPanelClose?.addEventListener('click', () => setCollabPanelOpen(false));
         canvasCollabNameInput?.addEventListener('change', () => {
             collabName = String(canvasCollabNameInput.value || '').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 32) || '我';
             canvasCollabNameInput.value = collabName;
@@ -8045,7 +8084,6 @@ function connectCanvasCollaborationSocket(){
     socket.onopen = () => {
         if(collabSocket !== socket) return;
         collabConnected = true;
-        canvasCollabStatus && (canvasCollabStatus.hidden = false);
         collabSend({type:'hello', name:collabName});
         collabLastSelectionSignature = '';
         broadcastCollabSelection();
@@ -10022,8 +10060,7 @@ function updateImageResolutionBadgeElement(itemEl, img, bytes){
     if(!itemEl) return;
     const label = imageResolutionBadgeLabel(img);
     let badge = itemEl.querySelector(':scope > .image-resolution-badge');
-    const mb = Number(bytes ?? badge?.dataset.imageBytes) / (1024 * 1024);
-    const size = Number.isFinite(mb) && mb > 0 ? `${mb < 0.01 ? '<0.01' : mb.toFixed(2)} MB` : '';
+    const size = smartUploadSizeLabel(bytes ?? badge?.dataset.imageBytes);
     if(!label && !size){
         badge?.remove();
         return;
@@ -10555,6 +10592,7 @@ function renderSmartCanvasLog(){
 // 顶部功能入口共用同一块画布空间：打开一个时，其他同级面板必须收起。
 // except 用于保留即将打开的面板，避免切换过程中的状态互相覆盖。
 function closeSmartCanvasFeaturePanels(except=''){
+    if(except !== 'collab') setCollabPanelOpen(false);
     if(except !== 'asset'){
         assetLibraryOpen = false;
         assetPanel?.classList.remove('open');
@@ -11398,9 +11436,13 @@ function smartLoopBatchImageSettings(node){
     next.imageOperation = 'generate';
     const ratios = smartRatioOptions('', false, next);
     if(!['custom','source'].includes(next.ratio) && !ratios.some(([value]) => value === next.ratio)) next.ratio = 'square';
-    const allowAuto = isGptImageAutoSizeModel(next.model);
+    const allowAuto = allowsAutoImageResolution(next);
+    const fixed = imageModelOptions(next)?.fixed_resolution;
+    if(fixed && next.resolution !== 'custom') next.resolution = fixed;
     if(next.resolution === '1.5k' && smartConfigReady && !seedream55Sizes(next)) next.resolution = '2k';
-    if(!['auto','1k','1.5k','2k','4k','custom'].includes(next.resolution) || (next.resolution === 'auto' && !allowAuto)) next.resolution = defaultSmartApiResolution(next.model);
+    next.resolution = availableImageResolution(next.resolution, next);
+    const validResolutions = [...imagePresetResolutions(next), 'custom', ...(allowAuto ? ['auto'] : []), ...(!smartConfigReady ? ['1.5k','8k'] : [])];
+    if(!validResolutions.includes(next.resolution)) next.resolution = defaultSmartApiResolution(next.model);
     if(next.ratio === 'custom' && next.resolution !== 'custom'){
         const [ratioWidth, ratioHeight] = String(next.customRatio || '').split(':');
         const width = Number(next.customRatioWidth || ratioWidth), height = Number(next.customRatioHeight || ratioHeight);
@@ -11438,7 +11480,7 @@ function smartLoopBatchImageSettingsHtml(node){
     const models = [...new Set([...smartLoopBatchImageModels(node, current.provider_id), current.model].filter(Boolean))];
     const ratios = [...smartRatioOptions('', false, current), ['custom','自定义比例']];
     if(current.ratio === 'source') ratios.push(['source',tr('smart.imageRatio')]);
-    const allowAuto = isGptImageAutoSizeModel(current.model);
+    const allowAuto = allowsAutoImageResolution(current);
     const resolutions = [...(allowAuto ? ['auto'] : []), ...imagePresetResolutions(current), 'custom'];
     const qualityLabels = {auto:tr('smart.qualityAuto'), low:tr('smart.qualityLow'), medium:tr('smart.qualityMid'), high:tr('smart.qualityHigh')};
     if(isGptImage25Model(current.model)) Object.assign(qualityLabels, {xhigh:tr('smart.qualityXhigh'), max:tr('smart.qualityMax')});
@@ -13051,7 +13093,9 @@ function smartRatioOptions(prefix='', includeSource=false, sourceSettings=settin
     let ratios = SMART_STANDARD_RATIO_OPTIONS;
     const source = sourceSettings || settings;
     if(!prefix && source.engine === 'api' && source.apiKind !== 'video'){
-        if(isGoogleSmartImageSelection(source)) ratios = SMART_GOOGLE_RATIO_OPTIONS;
+        const declaredRatios = imageModelOptions(source, prefix)?.aspect_ratios;
+        if(declaredRatios?.length) ratios = SMART_GOOGLE_RATIO_OPTIONS.filter(([, ratio]) => declaredRatios.includes(ratio));
+        else if(isGoogleSmartImageSelection(source)) ratios = SMART_GOOGLE_RATIO_OPTIONS;
         else if(isGptSmartImageModel(source.model)) ratios = SMART_GPT_RATIO_OPTIONS;
     }
     const result = ratios.map(item => [...item]);
@@ -13061,7 +13105,7 @@ function smartRatioOptions(prefix='', includeSource=false, sourceSettings=settin
 function smartRatioPickerOptions(prefix='', includeSource=false){
     const model = String(settings.model || '').trim();
     if(!prefix && settings.engine === 'api' && settings.apiKind !== 'video'
-        && /(?:^|\/)(?:gemini-)?nano-banana-2[.-]1(?:$|[-_/])/i.test(model)){
+        && (imageModelOptions(settings)?.aspect_ratios?.length || /(?:^|\/)(?:gemini-)?nano-banana-2[.-]1(?:$|[-_/])/i.test(model))){
         return smartRatioOptions(prefix, includeSource);
     }
     const supportedValues = new Set(smartRatioOptions(prefix, false).map(([value]) => value));
@@ -18843,17 +18887,26 @@ const smartInk = XiaomeiClassicAnnotations.create({
     displaySize:cropImageDisplaySize,
     mode:() => imageEditMode,
     ready:() => smartImageEditor.ready(),
+    panning:() => smartEditSpacePanning,
     changed:() => { smartEditRevision++; },
+    stateChanged:(info) => { syncMaskEditorStatus(info); },
     size:editBrushSize,
     color:brushColor,
     tools:document.querySelectorAll('[data-brush-tool]'),
+    maskTools:document.querySelectorAll('[data-mask-tool]'),
     undo:['maskUndoBtn', 'brushUndoBtn'].map(id => document.getElementById(id)),
     redo:['maskRedoBtn', 'brushRedoBtn'].map(id => document.getElementById(id)),
+    clear:['maskClearBtn', 'brushClearBtn'].map(id => document.getElementById(id)),
     styleControls:['paintBrushSize', 'paintBrushColor'].map(id => document.getElementById(id)),
     label:tr,
     id:uid,
     grid:smartGrid.split,
 });
+let lastBrushDrawTool = 'free';
+function formatBrushNumberBadge(n){
+    const num = Math.max(1, Math.round(Number(n) || 1));
+    return num <= 20 ? String.fromCharCode(0x245f + num) : String(num);
+}
 function resizeEditDrawCanvas(){
     smartInk.resize();
     if(imageEditMode === 'grid') refreshGridSplitPreview();
@@ -18861,8 +18914,463 @@ function resizeEditDrawCanvas(){
 function undoEditDrawing(){ smartInk.undo(); }
 function redoEditDrawing(){ smartInk.redo(); }
 function clearEditDrawing(silent=false){ smartInk.clear(silent); }
-function setBrushTool(tool){ smartInk.setTool(tool); }
+function clearBrushDrawing(){
+    const hadMarks = typeof smartInk !== 'undefined' && smartInk.hasMarks('brush');
+    clearEditDrawing(false);
+    if(hadMarks) toast(tr('smart.brushClearedUndo'));
+}
+function setBrushTool(tool){
+    if(tool && tool !== 'eraser') lastBrushDrawTool = tool;
+    smartInk.setTool(tool);
+    syncBrushColorSwatches();
+    syncBrushControls(false);
+    syncMaskEditorStatus();
+    updateEditBrushCursorStyle();
+}
+function setBrushPresetColor(hex){
+    const input = document.getElementById('paintBrushColor');
+    if(!input) return;
+    const normalized = String(hex || '#ff2d55').trim().toLowerCase();
+    input.value = normalized;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+    if(imageEditMode === 'brush' && typeof smartInk !== 'undefined' && smartInk.tool() === 'eraser'){
+        setBrushTool(lastBrushDrawTool || 'free');
+    } else {
+        syncBrushColorSwatches();
+        syncBrushControls(false);
+        updateEditBrushCursorStyle();
+    }
+}
+function syncBrushColorSwatches(){
+    const current = String(brushColor() || '#ff2d55').trim().toLowerCase();
+    const isEraser = imageEditMode === 'brush' && typeof smartInk !== 'undefined' && smartInk.tool() === 'eraser';
+    const group = document.getElementById('brushColorGroup');
+    if(group) group.classList.toggle('is-dimmed', isEraser);
+    let matched = false;
+    document.querySelectorAll('#brushColorGroup [data-brush-color]').forEach(btn => {
+        const swatch = String(btn.dataset.brushColor || '').trim().toLowerCase();
+        const active = swatch === current;
+        if(active) matched = true;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+    });
+    const customWrap = document.getElementById('brushColorCustomWrap');
+    if(customWrap){
+        customWrap.classList.toggle('active', !matched);
+        customWrap.style.setProperty('--custom-color', current);
+        customWrap.title = matched ? '自定义颜色' : `自定义颜色 (${current.toUpperCase()})`;
+    }
+}
+function setMaskTool(tool){
+    smartInk.setMaskTool(tool);
+    updateEditBrushCursorStyle();
+}
 function isImageMaskMode(){ return imageEditMode === 'mask' || imageEditMode === 'protection-mask'; }
+let editBrushPreviewTimer = 0;
+let lastEditBrushClient = null;
+function supportsEditBrushCursor(info){
+    if(!imageEditModal?.classList.contains('open') || smartEditSpacePanning) return false;
+    if(isImageMaskMode()) return true;
+    const brushTool = info?.tool ?? (typeof smartInk !== 'undefined' ? smartInk.tool() : 'free');
+    return imageEditMode === 'brush' && ['free', 'eraser'].includes(brushTool);
+}
+function editBrushDisplayDiameter(){
+    const img = document.getElementById('cropImage');
+    const naturalW = img?.naturalWidth || 0;
+    const rect = img?.getBoundingClientRect?.();
+    const scaleRatio = naturalW > 0 && rect?.width > 0 ? rect.width / naturalW : 1;
+    return Math.max(6, Math.round(editBrushSize() * scaleRatio));
+}
+function hideEditBrushCursor(){
+    const cursor = document.getElementById('editBrushCursor');
+    const cropCanvasEl = document.getElementById('cropCanvas');
+    if(cursor){
+        cursor.classList.remove('visible', 'is-previewing');
+    }
+    cropCanvasEl?.classList.remove('has-custom-brush-cursor');
+}
+function updateEditBrushCursorStyle(info){
+    const cursor = document.getElementById('editBrushCursor');
+    const cropCanvasEl = document.getElementById('cropCanvas');
+    const currentMaskTool = info?.maskTool ?? (typeof smartInk !== 'undefined' ? smartInk.maskTool() : 'free');
+    const currentBrushTool = info?.tool ?? (typeof smartInk !== 'undefined' ? smartInk.tool() : 'free');
+    const isEraser = isImageMaskMode() ? currentMaskTool === 'eraser' : currentBrushTool === 'eraser';
+    if(cropCanvasEl){
+        if(isImageMaskMode()) cropCanvasEl.dataset.maskTool = isEraser ? 'eraser' : 'free';
+        else delete cropCanvasEl.dataset.maskTool;
+    }
+    if(!cursor) return;
+    cursor.classList.toggle('is-eraser', isEraser);
+    cursor.classList.toggle('is-brush', imageEditMode === 'brush' && !isEraser);
+    if(imageEditMode === 'brush' && !isEraser){
+        cursor.style.setProperty('--brush-cursor-color', brushColor());
+    } else {
+        cursor.style.removeProperty('--brush-cursor-color');
+    }
+    const size = editBrushDisplayDiameter();
+    cursor.style.width = size + 'px';
+    cursor.style.height = size + 'px';
+    if(!supportsEditBrushCursor(info)){
+        hideEditBrushCursor();
+    } else if(lastEditBrushClient){
+        positionEditBrushCursor(lastEditBrushClient.x, lastEditBrushClient.y);
+    }
+}
+function positionEditBrushCursor(clientX, clientY){
+    const cursor = document.getElementById('editBrushCursor');
+    const stage = document.getElementById('imageEditStage');
+    const img = document.getElementById('cropImage');
+    const cropCanvasEl = document.getElementById('cropCanvas');
+    if(!cursor || !stage || !img || !supportsEditBrushCursor()){
+        hideEditBrushCursor();
+        return;
+    }
+    const imgRect = img.getBoundingClientRect();
+    const inside = imgRect.width > 1 && imgRect.height > 1
+        && clientX >= imgRect.left && clientX <= imgRect.right
+        && clientY >= imgRect.top && clientY <= imgRect.bottom;
+    if(!inside){
+        if(!cursor.classList.contains('is-previewing')) cursor.classList.remove('visible');
+        cropCanvasEl?.classList.remove('has-custom-brush-cursor');
+        return;
+    }
+    const stageRect = stage.getBoundingClientRect();
+    const uiX = stageRect.width / Math.max(1, stage.offsetWidth) || 1;
+    const uiY = stageRect.height / Math.max(1, stage.offsetHeight) || 1;
+    const diameter = Math.max(6, Math.round(editBrushDisplayDiameter() / uiX));
+    cursor.classList.remove('is-previewing');
+    cursor.style.width = diameter + 'px';
+    cursor.style.height = diameter + 'px';
+    cursor.style.left = ((clientX - stageRect.left) / uiX + stage.scrollLeft) + 'px';
+    cursor.style.top = ((clientY - stageRect.top) / uiY + stage.scrollTop) + 'px';
+    cursor.classList.add('visible');
+    cropCanvasEl?.classList.add('has-custom-brush-cursor');
+}
+function flashCenterBrushCursor(){
+    const cursor = document.getElementById('editBrushCursor');
+    const stage = document.getElementById('imageEditStage');
+    const img = document.getElementById('cropImage');
+    if(!cursor || !stage || !img || !supportsEditBrushCursor()) return;
+    const imgRect = img.getBoundingClientRect();
+    if(imgRect.width <= 1 || imgRect.height <= 1) return;
+    const stageRect = stage.getBoundingClientRect();
+    const uiX = stageRect.width / Math.max(1, stage.offsetWidth) || 1;
+    const uiY = stageRect.height / Math.max(1, stage.offsetHeight) || 1;
+    const diameter = Math.max(6, Math.round(editBrushDisplayDiameter() / uiX));
+    updateEditBrushCursorStyle();
+    cursor.style.width = diameter + 'px';
+    cursor.style.height = diameter + 'px';
+    cursor.style.left = ((imgRect.left + imgRect.width / 2 - stageRect.left) / uiX + stage.scrollLeft) + 'px';
+    cursor.style.top = ((imgRect.top + imgRect.height / 2 - stageRect.top) / uiY + stage.scrollTop) + 'px';
+    cursor.classList.add('visible', 'is-previewing');
+    clearTimeout(editBrushPreviewTimer);
+    editBrushPreviewTimer = setTimeout(() => {
+        cursor.classList.remove('is-previewing');
+        if(!lastEditBrushClient) cursor.classList.remove('visible');
+        else positionEditBrushCursor(lastEditBrushClient.x, lastEditBrushClient.y);
+    }, 520);
+}
+function syncRangeSliderVisual(input){
+    if(!input) return;
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    const val = Number(input.value || min);
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    input.style.setProperty('--range-pct', pct.toFixed(2) + '%');
+}
+function syncBrushControls(showPreview=false){
+    const maskInput = document.getElementById('maskBrushSize');
+    const maskValueEl = document.getElementById('maskBrushSizeValue');
+    const maskDot = document.getElementById('maskBrushDot');
+    if(maskInput){
+        syncRangeSliderVisual(maskInput);
+        const val = Math.round(Number(maskInput.value || 42));
+        if(maskValueEl) maskValueEl.textContent = val + ' px';
+        if(maskDot){
+            const dotPx = Math.round(6 + ((Math.max(4, Math.min(160, val)) - 4) / 156) * 12);
+            maskDot.style.width = dotPx + 'px';
+            maskDot.style.height = dotPx + 'px';
+        }
+        document.querySelectorAll('[data-mask-size]').forEach(btn => {
+            const target = Number(btn.dataset.maskSize || 0);
+            btn.classList.toggle('active', Math.abs(val - target) <= 2);
+        });
+    }
+    const paintInput = document.getElementById('paintBrushSize');
+    const paintValueEl = document.getElementById('paintBrushSizeValue');
+    const paintLabelEl = document.getElementById('paintBrushSizeLabel');
+    const paintDot = document.getElementById('paintBrushDot');
+    if(paintInput){
+        syncRangeSliderVisual(paintInput);
+        const val = Math.round(Number(paintInput.value || 14));
+        const currentTool = typeof smartInk !== 'undefined' ? smartInk.tool() : 'free';
+        const isEraser = currentTool === 'eraser';
+        const isTextTool = currentTool === 'text';
+        const isLabelTool = currentTool === 'label';
+        if(paintLabelEl){
+            const labelKey = isEraser ? 'smart.brushSizeEraser' : (isTextTool || isLabelTool) ? 'smart.brushSizeText' : 'smart.brushSizeStroke';
+            paintLabelEl.textContent = tr(labelKey);
+        }
+        if(paintValueEl){
+            const shown = isTextTool ? Math.max(14, Math.min(120, Math.round(val * 2)))
+                : isLabelTool ? Math.max(18, Math.round(val * 2.2))
+                : val;
+            paintValueEl.textContent = shown + ' px';
+        }
+        if(paintDot){
+            const dotPx = Math.round(5 + ((Math.max(2, Math.min(80, val)) - 2) / 78) * 11);
+            paintDot.style.width = dotPx + 'px';
+            paintDot.style.height = dotPx + 'px';
+            paintDot.classList.toggle('is-eraser', isEraser);
+            const color = String(brushColor() || '#ff2d55').trim().toLowerCase();
+            paintDot.classList.toggle('is-light-color', !isEraser && (color === '#ffffff' || color === '#fff'));
+            if(isEraser){
+                paintDot.style.background = '';
+            } else {
+                paintDot.style.background = color;
+            }
+        }
+    }
+    syncBrushColorSwatches();
+    const gridGapInput = document.getElementById('gridGapSize');
+    if(gridGapInput) syncRangeSliderVisual(gridGapInput);
+    updateEditBrushCursorStyle();
+    if(showPreview) flashCenterBrushCursor();
+}
+function setMaskBrushSize(size, showPreview=true){
+    const input = document.getElementById('maskBrushSize');
+    if(!input) return;
+    const clamped = Math.max(Number(input.min || 4), Math.min(Number(input.max || 160), Math.round(Number(size) || 42)));
+    input.value = String(clamped);
+    syncBrushControls(showPreview);
+}
+function stepActiveBrushSize(delta){
+    const input = document.getElementById(isImageMaskMode() ? 'maskBrushSize' : 'paintBrushSize');
+    if(!input) return;
+    const min = Number(input.min || 2);
+    const max = Number(input.max || 160);
+    const next = Math.max(min, Math.min(max, Math.round(Number(input.value || min) + delta)));
+    if(String(next) === input.value) return;
+    input.value = String(next);
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    syncBrushControls(true);
+}
+function syncMaskEditorStatus(info){
+    const statusBox = document.getElementById('imageMaskStatus');
+    const hint = document.getElementById('imageMaskHint');
+    const brushStatusBox = document.getElementById('imageBrushStatus');
+    const brushHint = document.getElementById('imageBrushHint');
+    const marked = info ? Boolean(info.hasMarks) : (typeof smartInk !== 'undefined' ? smartInk.hasMarks(imageEditMode) : false);
+    const count = info ? Number(info.strokeCount || 0) : (typeof smartInk !== 'undefined' ? smartInk.strokeCount() : 0);
+    const isProtection = imageEditMode === 'protection-mask';
+    if(statusBox){
+        statusBox.dataset.ready = marked ? 'true' : 'false';
+        statusBox.classList.remove('is-attention');
+    }
+    if(isImageMaskMode() && hint){
+        if(marked){
+            const tpl = tr(isProtection ? 'smart.protectionMaskReadyHint' : 'smart.eraseReadyHint');
+            hint.textContent = tpl.replace('{count}', String(Math.max(1, count)));
+            const cropStatus = document.getElementById('imageCropStatus');
+            if(cropStatus && cropStatus.dataset.source === 'mask-empty'){
+                cropStatus.textContent = '';
+                delete cropStatus.dataset.tone;
+                delete cropStatus.dataset.source;
+            }
+        } else {
+            hint.textContent = tr(isProtection ? 'smart.protectionMaskIdleHint' : 'smart.eraseIdleHint');
+        }
+    }
+    if(imageEditMode === 'brush' && brushHint){
+        const currentTool = info?.tool ?? (typeof smartInk !== 'undefined' ? smartInk.tool() : 'free');
+        const nextBadge = formatBrushNumberBadge(info?.nextNumber ?? (typeof smartInk !== 'undefined' ? smartInk.nextNumber() : 1));
+        if(brushStatusBox){
+            brushStatusBox.dataset.ready = marked ? 'true' : 'false';
+            brushStatusBox.classList.remove('is-attention');
+        }
+        if(marked){
+            if(currentTool === 'label'){
+                brushHint.textContent = tr('smart.brushReadyLabelHint')
+                    .replace('{count}', String(Math.max(1, count)))
+                    .replace('{next}', nextBadge);
+            } else {
+                brushHint.textContent = tr('smart.brushReadyHint').replace('{count}', String(Math.max(1, count)));
+            }
+            const cropStatus = document.getElementById('imageCropStatus');
+            if(cropStatus && cropStatus.dataset.source === 'mask-empty'){
+                cropStatus.textContent = '';
+                delete cropStatus.dataset.tone;
+                delete cropStatus.dataset.source;
+            }
+        } else {
+            const tipKeys = {
+                free: 'smart.brushTipFree',
+                rect: 'smart.brushTipRect',
+                ellipse: 'smart.brushTipEllipse',
+                arrow: 'smart.brushTipArrow',
+                label: 'smart.brushTipLabel',
+                text: 'smart.brushTipText',
+                eraser: 'smart.brushTipEraser'
+            };
+            const tipKey = tipKeys[currentTool] || 'smart.brushTipFree';
+            brushHint.textContent = tr(tipKey).replace('{next}', nextBadge);
+        }
+    }
+    updateEditBrushCursorStyle(info);
+}
+function syncImageEditorMeta(){
+    const metaEl = document.getElementById('imageEditMetaInfo');
+    const shortcutEl = document.getElementById('imageEditShortcutHint');
+    const img = document.getElementById('cropImage');
+    const item = currentEditImage().image || {};
+    const isVideo = mediaKindForItem(item) === 'video';
+    const w = img?.naturalWidth || item.natural_w || item.width || 0;
+    const h = img?.naturalHeight || item.natural_h || item.height || 0;
+    if(metaEl){
+        metaEl.textContent = !isVideo && w > 0 && h > 0 ? `${w} × ${h}` : '';
+        metaEl.hidden = !metaEl.textContent;
+    }
+    if(shortcutEl){
+        if(isVideo){
+            shortcutEl.textContent = '';
+        } else if(isImageMaskMode()){
+            shortcutEl.textContent = tr('smart.editorShortcutMask');
+        } else if(imageEditMode === 'brush'){
+            shortcutEl.textContent = tr('smart.editorShortcutBrush');
+        } else {
+            shortcutEl.textContent = tr('smart.editorShortcutView');
+        }
+        shortcutEl.hidden = !shortcutEl.textContent;
+    }
+}
+function setImageEditorPanning(active){
+    const next = Boolean(active && imageEditModal?.classList.contains('open') && imageEditMode !== 'preview');
+    if(smartEditSpacePanning === next) return;
+    smartEditSpacePanning = next;
+    const stage = document.getElementById('imageEditStage');
+    stage?.classList.toggle('is-panning', next);
+    if(next) hideEditBrushCursor();
+    else updateEditBrushCursorStyle();
+}
+function zoomImageEditor(direction){
+    const factor = direction > 0 ? 1.25 : 1 / 1.25;
+    if(imageEditMode === 'preview') smartPreview.zoomBy(factor);
+    else smartImageEditor.zoomBy(factor);
+}
+function handleImageEditorKeydown(e){
+    if(!imageEditModal?.classList.contains('open')) return false;
+    if(imageEditMode === 'ocr' || imageEditMode === 'smart-edit' || imageEditMode === 'compress') return false;
+    if(isEditableTarget(e.target)) return false;
+    const key = String(e.key || '');
+    const lower = key.toLowerCase();
+    const cmd = e.ctrlKey || e.metaKey;
+    if(key === ' ' && imageEditMode !== 'preview' && !e.target?.closest?.('button, a, input, select, textarea')){
+        e.preventDefault();
+        if(!e.repeat) setImageEditorPanning(true);
+        return true;
+    }
+    if(cmd && !e.altKey && lower === 'z'){
+        if(isImageMaskMode() || imageEditMode === 'brush'){
+            e.preventDefault();
+            if(e.shiftKey) redoEditDrawing();
+            else undoEditDrawing();
+            return true;
+        }
+        if(imageEditMode === 'grid' && !e.shiftKey){
+            const gridUndo = document.getElementById('gridUndoBtn');
+            if(gridUndo && !gridUndo.disabled){
+                e.preventDefault();
+                gridUndo.click();
+                return true;
+            }
+        }
+        return false;
+    }
+    if(cmd && !e.altKey && !e.shiftKey && lower === 'y'){
+        if(isImageMaskMode() || imageEditMode === 'brush'){
+            e.preventDefault();
+            redoEditDrawing();
+            return true;
+        }
+        return false;
+    }
+    if(!cmd && !e.altKey && (key === '[' || key === ']')){
+        if(isImageMaskMode() || imageEditMode === 'brush'){
+            e.preventDefault();
+            const step = e.shiftKey ? 20 : 8;
+            stepActiveBrushSize(key === ']' ? step : -step);
+            return true;
+        }
+    }
+    if(!cmd && !e.altKey && !e.shiftKey && (key === 'Delete' || key === 'Backspace')){
+        if(imageEditMode === 'brush' && typeof smartInk !== 'undefined' && smartInk.deleteSelectedText()){
+            e.preventDefault();
+            return true;
+        }
+    }
+    if(!cmd && !e.altKey && !e.shiftKey){
+        if(isImageMaskMode() && (lower === 'b' || lower === 'e')){
+            e.preventDefault();
+            setMaskTool(lower === 'e' ? 'eraser' : 'free');
+            return true;
+        }
+        if(imageEditMode === 'brush'){
+            const brushShortcuts = {b:'free', r:'rect', o:'ellipse', a:'arrow', n:'label', t:'text', e:'eraser'};
+            if(brushShortcuts[lower]){
+                e.preventDefault();
+                setBrushTool(brushShortcuts[lower]);
+                return true;
+            }
+        }
+    }
+    if(!e.altKey && (key === '0' || (cmd && key === '0'))){
+        e.preventDefault();
+        resetImageEditZoom();
+        return true;
+    }
+    if(!e.altKey && (key === '+' || key === '=' || key === '-')){
+        e.preventDefault();
+        zoomImageEditor(key === '-' ? -1 : 1);
+        return true;
+    }
+    return false;
+}
+(function bindImageEditorUiControls(){
+    document.getElementById('maskBrushSize')?.addEventListener('input', () => syncBrushControls(true));
+    document.getElementById('paintBrushSize')?.addEventListener('input', () => syncBrushControls(true));
+    const paintColorEl = document.getElementById('paintBrushColor');
+    paintColorEl?.addEventListener('input', () => {
+        syncBrushColorSwatches();
+        syncBrushControls(false);
+    });
+    paintColorEl?.addEventListener('change', () => {
+        syncBrushColorSwatches();
+        syncBrushControls(false);
+    });
+    document.getElementById('gridGapSize')?.addEventListener('input', event => syncRangeSliderVisual(event.currentTarget));
+    const zoomLabel = document.getElementById('imageEditZoomLabel');
+    zoomLabel?.addEventListener('keydown', event => {
+        if(event.key === 'Enter' || event.key === ' '){
+            event.preventDefault();
+            resetImageEditZoom();
+        }
+    });
+    const stage = document.getElementById('imageEditStage');
+    stage?.addEventListener('pointermove', event => {
+        lastEditBrushClient = {x:event.clientX, y:event.clientY};
+        positionEditBrushCursor(event.clientX, event.clientY);
+    });
+    stage?.addEventListener('pointerdown', event => {
+        lastEditBrushClient = {x:event.clientX, y:event.clientY};
+        positionEditBrushCursor(event.clientX, event.clientY);
+    });
+    stage?.addEventListener('pointerleave', () => {
+        lastEditBrushClient = null;
+        hideEditBrushCursor();
+    });
+    syncBrushControls(false);
+})();
 function setImageEditMode(mode, userTouched=false){
     closePreviewImageContextMenu();
     const editKind = mediaKindForItem(currentEditImage().image || {});
@@ -18888,6 +19396,7 @@ function setImageEditMode(mode, userTouched=false){
     const modeBar = document.querySelector('.image-edit-mode');
     const videoFrameTools = document.getElementById('videoFrameTools');
     const zoomLabel = document.getElementById('imageEditZoomLabel');
+    const footerLeft = document.getElementById('imageEditFooterLeft');
     const cancelBtn = document.getElementById('imageEditCancelBtn');
     const previewCopyBtn = document.getElementById('previewCopyBtn');
     const previewPhotoshopBtn = document.getElementById('previewPhotoshopBtn');
@@ -18901,6 +19410,8 @@ function setImageEditMode(mode, userTouched=false){
     imageEditModal?.classList.toggle('compress-mode', isCompress);
     imageEditModal?.classList.toggle('compare-node-preview', isCompareNodePreview);
     if(!isPreview) smartPreview.suspend();
+    setImageEditorPanning(false);
+    hideEditBrushCursor();
     cropCanvasEl.style.display = isPreview ? 'none' : '';
     previewStageEl.style.display = isPreview ? 'inline-flex' : 'none';
     editStageEl?.classList.toggle('preview-mode', isPreview);
@@ -18912,6 +19423,7 @@ function setImageEditMode(mode, userTouched=false){
     if(modeBar) modeBar.style.display = isVideoPreview || isCompress ? 'none' : '';
     if(videoFrameTools) videoFrameTools.style.display = isVideoPreview && isPreview ? 'flex' : 'none';
     if(zoomLabel) zoomLabel.style.display = isVideoPreview ? 'none' : '';
+    if(footerLeft) footerLeft.style.display = isVideoPreview ? 'none' : '';
     if(cancelBtn){
         cancelBtn.style.display = '';
         cancelBtn.textContent = isVideoPreview ? '关闭' : tr('common.cancel');
@@ -18922,17 +19434,20 @@ function setImageEditMode(mode, userTouched=false){
     cropCanvasEl.classList.toggle('compress-mode', isCompress);
     cropCanvasEl.classList.toggle('grid-mode', imageEditMode === 'grid');
     cropCanvasEl.classList.toggle('outpaint-mode', imageEditMode === 'outpaint');
-    document.querySelectorAll('[data-image-edit-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.imageEditMode === imageEditMode));
+    document.querySelectorAll('[data-image-edit-mode]').forEach(btn => {
+        const active = btn.dataset.imageEditMode === imageEditMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+        if(!active && document.activeElement === btn) btn.blur();
+    });
     if(isOcr) document.querySelectorAll('.image-edit-mode [data-image-edit-mode]').forEach(btn => {
         const label = btn.querySelector('span')?.textContent || '';
         if(label){ btn.setAttribute('aria-label', label); btn.title = label; }
     });
     document.getElementById('imagePreviewTools').classList.toggle('active', isPreview && !isVideoPreview);
     document.getElementById('imageCropTools')?.classList.toggle('active', imageEditMode === 'crop');
+    document.getElementById('imageOutpaintTools')?.classList.toggle('active', isOutpaint);
     document.getElementById('imageMaskTools').classList.toggle('active', isImageMaskMode());
-    document.getElementById('imageMaskHint').textContent = imageEditMode === 'protection-mask'
-        ? '涂抹需要保护的产品区域，输出白色保护、黑色背景的 PNG 蒙版'
-        : '涂抹要抹除的区域，应用后生成清理结果';
     document.getElementById('imageOcrTools')?.classList.toggle('active', isOcr);
     document.getElementById('imageBrushTools').classList.toggle('active', imageEditMode === 'brush');
     document.getElementById('imageCompressTools')?.classList.toggle('active', isCompress);
@@ -18941,17 +19456,19 @@ function setImageEditMode(mode, userTouched=false){
     smartImageEditor.compressionControls();
     const outpaintBar = document.getElementById('outpaintActionBar');
     if(outpaintBar) outpaintBar.style.display = isOutpaint ? 'flex' : 'none';
+    if(!isOutpaint) closeOutpaintMenus();
     if(isOutpaint) syncOutpaintControls();
     const applyBtn = document.getElementById('imageEditApplyBtn');
+    const statusEl = document.getElementById('imageCropStatus');
+    if(prev !== imageEditMode && statusEl && imageEditMode !== 'compress'){
+        statusEl.textContent = '';
+        delete statusEl.dataset.tone;
+        delete statusEl.dataset.source;
+    }
     if(prev === 'compress' && !isCompress){
         applyBtn.disabled = false;
         applyBtn.classList.remove('is-busy');
         delete applyBtn.dataset.compressIcon;
-        const statusEl = document.getElementById('imageCropStatus');
-        if(statusEl){
-            statusEl.textContent = '';
-            delete statusEl.dataset.tone;
-        }
     }
     if(isPreview){
         document.getElementById('imageEditTitle').textContent = isCompareNodePreview
@@ -18970,23 +19487,27 @@ function setImageEditMode(mode, userTouched=false){
             document.getElementById('imageEditTitle').textContent = 'OCR 智能改字';
             document.getElementById('imageEditSub').textContent = '直接修改识别文字，只生成已修改内容';
             applyBtn.style.display = 'none';
+        } else if(imageEditMode === 'mask'){
+            document.getElementById('imageEditTitle').textContent = tr('smart.eraseTitle');
+            document.getElementById('imageEditSub').textContent = tr('smart.eraseSub');
+            applyBtn.innerHTML = `<i data-lucide="eraser" class="w-4 h-4"></i><span>${escapeHtml(tr('smart.eraseApply'))}</span>`;
         } else if(imageEditMode === 'protection-mask'){
-            document.getElementById('imageEditTitle').textContent = '保护蒙版';
-            document.getElementById('imageEditSub').textContent = '涂抹要保留的区域，生成后可下载并用于产品保护';
-            applyBtn.innerHTML = '<i data-lucide="scan" class="w-4 h-4"></i><span>生成蒙版节点</span>';
+            document.getElementById('imageEditTitle').textContent = tr('smart.protectionMaskTitle');
+            document.getElementById('imageEditSub').textContent = tr('smart.protectionMaskSub');
+            applyBtn.innerHTML = `<i data-lucide="scan" class="w-4 h-4"></i><span>${escapeHtml(tr('smart.protectionMaskApply'))}</span>`;
         } else if(isCompress){
             document.getElementById('imageEditTitle').textContent = tr('smart.compressImage');
             document.getElementById('imageEditSub').textContent = tr('smart.compressHint');
             applyBtn.dataset.compressIcon = 'minimize-2';
             applyBtn.innerHTML = `<i data-lucide="minimize-2" class="w-4 h-4"></i><span>${escapeHtml(tr('smart.compressApply'))}</span>`;
         } else {
-            const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'mask' ? 'eraser' : imageEditMode === 'ocr' ? 'scan-text' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
-            const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'mask' ? 'canvas.applyMask' : imageEditMode === 'ocr' ? 'canvas.applyBrush' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
-            const titleKey = imageEditMode === 'crop' ? 'canvas.cropImage' : imageEditMode === 'outpaint' ? 'canvas.outpaintImage' : imageEditMode === 'mask' ? 'canvas.maskEdit' : imageEditMode === 'ocr' ? 'canvas.brushEdit' : imageEditMode === 'brush' ? 'canvas.brushEdit' : 'canvas.modeGrid';
-            const subKey = imageEditMode === 'crop' ? 'canvas.cropHint' : imageEditMode === 'outpaint' ? 'smart.outpaintHint' : imageEditMode === 'mask' ? 'canvas.maskHint2' : imageEditMode === 'ocr' ? 'canvas.brushHint' : imageEditMode === 'brush' ? 'canvas.brushHint' : 'canvas.gridHint';
+            const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'ocr' ? 'scan-text' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
+            const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'ocr' ? 'canvas.applyBrush' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
+            const titleKey = imageEditMode === 'crop' ? 'canvas.cropImage' : imageEditMode === 'outpaint' ? 'canvas.outpaintImage' : imageEditMode === 'ocr' ? 'canvas.brushEdit' : imageEditMode === 'brush' ? 'canvas.brushEdit' : 'canvas.modeGrid';
+            const subKey = imageEditMode === 'crop' ? 'canvas.cropHint' : imageEditMode === 'outpaint' ? 'smart.outpaintHint' : imageEditMode === 'ocr' ? 'canvas.brushHint' : imageEditMode === 'brush' ? 'canvas.brushHint' : 'canvas.gridHint';
             document.getElementById('imageEditTitle').textContent = tr(titleKey);
             document.getElementById('imageEditSub').textContent = tr(subKey);
-            const applyLabel = smartGrid.joining() ? '输出拼接' : imageEditMode === 'mask' ? '执行抹除' : imageEditMode === 'ocr' ? '生成改字图片' : tr(labelKey);
+            const applyLabel = smartGrid.joining() ? '输出拼接' : imageEditMode === 'ocr' ? '生成改字图片' : tr(labelKey);
             applyBtn.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span>${applyLabel}</span>`;
         }
         if((imageEditMode === 'crop' || isOutpaint) && smartImageEditor.ready()){
@@ -19011,8 +19532,17 @@ function setImageEditMode(mode, userTouched=false){
             smartImageEditor.refit(true);
             smartImageEditor.applyZoom();
         });
+    } else if(isOutpaint){
+        requestAnimationFrame(() => {
+            if(imageEditMode !== 'outpaint' || !imageEditModal.classList.contains('open') || !smartImageEditor.ready()) return;
+            smartImageEditor.fitOutpaintView();
+            smartImageEditor.paint();
+        });
     }
     smartInk.refreshTools();
+    syncMaskEditorStatus();
+    syncBrushControls(false);
+    syncImageEditorMeta();
     updatePreviewNavButtons();
     refreshIcons();
 }
@@ -19116,10 +19646,23 @@ function resetImageEditZoom(){
 function updateZoomLabel(){
     const el = document.getElementById('imageEditZoomLabel');
     const compressZoomValue = document.getElementById('compressZoomValue');
+    const outpaintZoomValue = document.getElementById('outpaintZoomValue');
+    const zoomOutBtn = document.getElementById('imageEditZoomOutBtn');
+    const zoomInBtn = document.getElementById('imageEditZoomInBtn');
+    const outpaintZoomOutBtn = document.getElementById('outpaintZoomOutBtn');
+    const outpaintZoomInBtn = document.getElementById('outpaintZoomInBtn');
     const scale = imageEditMode === 'preview' ? smartPreview.zoom() : smartImageEditor.zoom();
     const label = Math.round(scale * 100) + '%';
     if(el) el.textContent = label;
     if(compressZoomValue) compressZoomValue.textContent = label;
+    if(outpaintZoomValue) outpaintZoomValue.textContent = label;
+    const minReached = scale <= 0.16;
+    const maxReached = scale >= 5.95;
+    if(zoomOutBtn) zoomOutBtn.disabled = minReached;
+    if(zoomInBtn) zoomInBtn.disabled = maxReached;
+    if(outpaintZoomOutBtn) outpaintZoomOutBtn.disabled = minReached;
+    if(outpaintZoomInBtn) outpaintZoomInBtn.disabled = maxReached;
+    updateEditBrushCursorStyle();
 }
 function renderCropBox(){ smartImageEditor.paint(); }
 function outpaintRatioInfo(key=outpaintRatioPreset){
@@ -19215,6 +19758,142 @@ function renderOutpaintModelMenu(){
     });
     refreshIcons();
 }
+const OUTPAINT_QUALITY_LABELS = {auto:'自动', low:'低', medium:'中', high:'高'};
+const OUTPAINT_MENU_PAIRS = [
+    ['outpaintSizeMenu', 'outpaintAutoBtn'],
+    ['outpaintModelMenu', 'outpaintModelBtn'],
+    ['outpaintResolutionMenu', 'outpaintResolutionBtn'],
+    ['outpaintCountMenu', 'outpaintCountBtn'],
+    ['outpaintQualityMenu', 'outpaintQualityBtn']
+];
+function closeOutpaintMenus(exceptMenuId=''){
+    OUTPAINT_MENU_PAIRS.forEach(([menuId, btnId]) => {
+        if(menuId === exceptMenuId) return;
+        document.getElementById(menuId)?.classList.remove('open');
+        document.getElementById(btnId)?.setAttribute('aria-expanded', 'false');
+    });
+}
+function hasOpenOutpaintMenu(){
+    return OUTPAINT_MENU_PAIRS.some(([menuId]) => document.getElementById(menuId)?.classList.contains('open'));
+}
+function toggleOutpaintMenu(menuId, btnId, onOpen){
+    const menu = document.getElementById(menuId);
+    const button = document.getElementById(btnId);
+    const open = !menu?.classList.contains('open');
+    closeOutpaintMenus(open ? menuId : '');
+    if(open && typeof onOpen === 'function') onOpen();
+    menu?.classList.toggle('open', open);
+    button?.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function formatOutpaintAspect(w, h){
+    if(!w || !h) return '';
+    const ratio = w / h;
+    for(const item of OUTPAINT_RATIO_PRESETS){
+        if(!item.ratio) continue;
+        if(Math.abs(ratio - item.ratio) / item.ratio <= 0.015) return item.label;
+    }
+    const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
+    const d = gcd(Math.round(w), Math.round(h)) || 1;
+    const rw = Math.round(w) / d;
+    const rh = Math.round(h) / d;
+    if(rw <= 21 && rh <= 21) return `${rw}:${rh}`;
+    return ratio >= 1 ? `${Number(ratio.toFixed(2))}:1` : `1:${Number((1 / ratio).toFixed(2))}`;
+}
+function syncOutpaintPromptClear(){
+    const input = document.getElementById('outpaintPrompt');
+    const clearBtn = document.getElementById('outpaintPromptClear');
+    if(clearBtn) clearBtn.hidden = !String(input?.value || '').length;
+}
+function setOutpaintRunButtonState(busy){
+    const button = document.getElementById('outpaintRunBtn');
+    const label = document.getElementById('outpaintRunLabel');
+    if(button){
+        button.disabled = Boolean(busy);
+        button.classList.toggle('busy', Boolean(busy));
+    }
+    if(label) label.textContent = busy ? '正在扩图…' : '开始扩图';
+}
+function syncOutpaintQualityControls(){
+    const qualityControl = document.getElementById('outpaintQuality');
+    const wrapper = document.getElementById('outpaintQualityControl');
+    const label = document.getElementById('outpaintQualityLabel');
+    const btn = document.getElementById('outpaintQualityBtn');
+    const value = String(qualityControl?.value || 'auto').toLowerCase();
+    const normalized = OUTPAINT_QUALITY_LABELS[value] ? value : 'auto';
+    if(qualityControl && qualityControl.value !== normalized) qualityControl.value = normalized;
+    if(label) label.textContent = OUTPAINT_QUALITY_LABELS[normalized];
+    if(btn) btn.classList.toggle('active', normalized !== 'auto');
+    document.querySelectorAll('[data-outpaint-quality]').forEach(option => {
+        const active = String(option.dataset.outpaintQuality || '').toLowerCase() === normalized;
+        option.classList.toggle('active', active);
+        option.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    if(wrapper && qualityControl){
+        const hidden = Boolean(qualityControl.disabled);
+        wrapper.hidden = hidden;
+        if(hidden){
+            document.getElementById('outpaintQualityMenu')?.classList.remove('open');
+            btn?.setAttribute('aria-expanded', 'false');
+        }
+    }
+}
+function setOutpaintQualityPreset(quality='auto'){
+    const normalized = OUTPAINT_QUALITY_LABELS[String(quality || '').toLowerCase()] ? String(quality).toLowerCase() : 'auto';
+    const qualityControl = document.getElementById('outpaintQuality');
+    if(qualityControl) qualityControl.value = normalized;
+    closeOutpaintMenus();
+    syncOutpaintQualityControls();
+}
+function syncOutpaintLiveMeta(info){
+    const dimsEl = document.getElementById('outpaintDimsReadout');
+    const warnBtn = document.getElementById('outpaintWarningBadge');
+    const warnText = document.getElementById('outpaintWarningText');
+    const centerBtn = document.getElementById('outpaintCenterBtn');
+    if(!info){
+        if(dimsEl) dimsEl.textContent = '';
+        if(warnBtn) warnBtn.hidden = true;
+        if(centerBtn) centerBtn.disabled = true;
+        return;
+    }
+    if(dimsEl){
+        const aspect = formatOutpaintAspect(info.outW, info.outH);
+        dimsEl.innerHTML = `<span>原图 ${info.sourceW}×${info.sourceH}</span><span class="outpaint-dims-arrow" aria-hidden="true">→</span><strong class="outpaint-dims-out">输出 ${info.outW}×${info.outH}</strong>${aspect ? `<span class="outpaint-dims-ratio">${escapeHtml(aspect)}</span>` : ''}`;
+    }
+    if(warnBtn){
+        warnBtn.hidden = !info.warning;
+        if(info.warning && warnText){
+            warnText.textContent = info.exceedsMax ? '超出上限 · 切至 4K' : '超 4K · 切至 4K';
+        }
+    }
+    if(centerBtn && info.region && info.display){
+        const cx = (info.region.w - info.display.w) / 2;
+        const cy = (info.region.h - info.display.h) / 2;
+        const centered = Math.abs(info.region.x - cx) <= 1.5 && Math.abs(info.region.y - cy) <= 1.5;
+        centerBtn.disabled = centered;
+        centerBtn.title = centered ? '原图已位于扩图范围中央' : '保持当前扩展范围，将原图居中对齐';
+    }
+    if(info.region && info.display && info.display.w > 0 && info.display.h > 0){
+        const ratio = outpaintRatioInfo().ratio;
+        let matchedScale = null;
+        for(const candidate of [1.5, 2, 3]){
+            const bw = info.display.w * candidate;
+            const bh = info.display.h * candidate;
+            const expectedW = Math.max(info.display.w, Math.round(ratio ? Math.max(bw, bh * ratio) : bw));
+            const expectedH = Math.max(info.display.h, Math.round(ratio ? Math.max(bh, bw / ratio) : bh));
+            const tolW = Math.max(4, Math.round(expectedW * 0.025));
+            const tolH = Math.max(4, Math.round(expectedH * 0.025));
+            if(Math.abs(info.region.w - expectedW) <= tolW && Math.abs(info.region.h - expectedH) <= tolH){
+                matchedScale = candidate;
+                break;
+            }
+        }
+        document.querySelectorAll('[data-outpaint-scale]').forEach(btn => {
+            const active = matchedScale !== null && Number(btn.dataset.outpaintScale) === matchedScale;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+}
 function syncOutpaintModelControls(){
     const entries = outpaintImageModelEntries();
     const current = outpaintModelEntry(outpaintModelSelection.provider_id, outpaintModelSelection.model, entries);
@@ -19227,7 +19906,8 @@ function syncOutpaintModelControls(){
     const selected = outpaintModelEntry(outpaintModelSelection.provider_id, outpaintModelSelection.model, entries);
     if(label) label.textContent = selected?.model || '选择模型';
     const qualityControl = document.getElementById('outpaintQuality');
-    if(qualityControl) qualityControl.disabled = !selected || !imageModelSupportsQuality({model:selected.model});
+    if(qualityControl) qualityControl.disabled = !selected || !imageModelSupportsQuality({provider_id:selected.providerId, model:selected.model});
+    syncOutpaintQualityControls();
     if(button){
         button.classList.toggle('active', Boolean(selected));
         button.title = selected ? `${selected.providerName} · ${selected.model}` : '选择扩图模型';
@@ -19279,26 +19959,36 @@ function syncOutpaintControls(){
     const ratioInfo = outpaintRatioInfo();
     if(autoBtn) autoBtn.classList.toggle('active', ratioInfo.key !== 'auto');
     const ratioLabel = document.getElementById('outpaintRatioLabel');
-    if(ratioLabel) ratioLabel.textContent = ratioInfo.key === 'auto' ? 'Auto' : ratioInfo.label;
+    if(ratioLabel) ratioLabel.textContent = ratioInfo.label || '自适应';
     document.querySelectorAll('[data-outpaint-resolution]').forEach(btn => {
-        btn.classList.toggle('active', String(btn.dataset.outpaintResolution || '').toLowerCase() === String(outpaintResolutionPreset || 'auto').toLowerCase());
+        const active = String(btn.dataset.outpaintResolution || '').toLowerCase() === String(outpaintResolutionPreset || 'auto').toLowerCase();
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     const resolutionLabel = document.getElementById('outpaintResolutionLabel');
     if(resolutionLabel){
         const key = String(outpaintResolutionPreset || 'auto').toLowerCase();
         resolutionLabel.textContent = key === 'auto' ? 'Auto' : key.toUpperCase();
     }
+    const resolutionBtn = document.getElementById('outpaintResolutionBtn');
+    if(resolutionBtn) resolutionBtn.classList.toggle('active', String(outpaintResolutionPreset || 'auto').toLowerCase() !== 'auto');
     outpaintCountPreset = normalizeOutpaintCount(outpaintCountPreset);
     const countButton = document.getElementById('outpaintCountBtn');
     if(countButton) countButton.classList.toggle('active', outpaintCountPreset > 1);
     const countLabel = document.getElementById('outpaintCountLabel');
     if(countLabel) countLabel.textContent = `${outpaintCountPreset} 张`;
     document.querySelectorAll('[data-outpaint-scale]').forEach(btn => {
-        btn.classList.toggle('active', Number(btn.dataset.outpaintScale) === Number(outpaintScalePreset));
+        const active = Number(btn.dataset.outpaintScale) === Number(outpaintScalePreset);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     renderOutpaintRatioMenu();
     renderOutpaintCountMenu();
     syncOutpaintModelControls();
+    syncOutpaintPromptClear();
+    if(imageEditMode === 'outpaint' && smartImageEditor.ready()){
+        syncOutpaintLiveMeta(smartImageEditor.outpaintOutputInfo());
+    }
 }
 function setOutpaintRatioPreset(preset='auto'){
     outpaintRatioPreset = outpaintRatioInfo(preset).key;
@@ -19337,8 +20027,7 @@ async function runOutpaintFromToolbar(){
     ensureGenerationNotificationPermission();
     outpaintGenerationBusy = true;
     const editorRunToken = outpaintEditorRunToken;
-    const button = document.getElementById('outpaintRunBtn');
-    if(button){ button.disabled = true; button.classList.add('busy'); }
+    setOutpaintRunButtonState(true);
     try {
         await applyImageOutpaint({autoRun:true});
     } catch(error) {
@@ -19347,7 +20036,7 @@ async function runOutpaintFromToolbar(){
     } finally {
         if(editorRunToken === outpaintEditorRunToken){
             outpaintGenerationBusy = false;
-            if(button){ button.disabled = false; button.classList.remove('busy'); }
+            setOutpaintRunButtonState(false);
         }
     }
 }
@@ -19431,8 +20120,7 @@ function openImageEditor(nodeId, imageIndex=0){
     }
     outpaintEditorRunToken++;
     outpaintGenerationBusy = false;
-    const outpaintRunButton = document.getElementById('outpaintRunBtn');
-    if(outpaintRunButton){ outpaintRunButton.disabled = false; outpaintRunButton.classList.remove('busy'); }
+    setOutpaintRunButtonState(false);
     smartImageEditor.stop();
     smartOcr.reset();
     smartPreview.begin(nodeId, imageIndex);
@@ -19466,11 +20154,17 @@ function onSmartEditSourceReady(original, width, height){
     if(imageEditMode === 'grid') refreshGridSplitPreview();
     if(!imageEditModeTouched && imageEditMode !== 'preview') setImageEditMode('preview');
     if(imageEditMode === 'preview' && !smartPanorama.enabled()) updatePreviewMetaHint();
+    syncImageEditorMeta();
+    syncMaskEditorStatus();
     syncImageEditOverflow();
     updateZoomLabel();
     refreshIcons();
 }
 function closeImageEditor(){
+    setImageEditorPanning(false);
+    hideEditBrushCursor();
+    lastEditBrushClient = null;
+    clearTimeout(editBrushPreviewTimer);
     smartImageEditor.stop();
     smartPreview.stop();
     smartOcr.reset();
@@ -19481,27 +20175,29 @@ function closeImageEditor(){
     imageEditModal.classList.remove('ocr-redesign');
     imageEditModal.classList.remove('compress-mode');
     imageEditModal.classList.remove('compare-node-preview');
-    document.getElementById('outpaintSizeMenu')?.classList.remove('open');
-    document.getElementById('outpaintAutoBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintResolutionMenu')?.classList.remove('open');
-    document.getElementById('outpaintResolutionBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintCountMenu')?.classList.remove('open');
-    document.getElementById('outpaintCountBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintModelMenu')?.classList.remove('open');
-    document.getElementById('outpaintModelBtn')?.setAttribute('aria-expanded', 'false');
+    const statusEl = document.getElementById('imageCropStatus');
+    if(statusEl){
+        statusEl.textContent = '';
+        delete statusEl.dataset.tone;
+        delete statusEl.dataset.source;
+    }
+    closeOutpaintMenus();
     const outpaintPrompt = document.getElementById('outpaintPrompt');
     if(outpaintPrompt) outpaintPrompt.value = '';
+    syncOutpaintPromptClear();
     const outpaintBar = document.getElementById('outpaintActionBar');
     if(outpaintBar) outpaintBar.style.display = 'none';
+    document.getElementById('imageOutpaintTools')?.classList.remove('active');
     document.querySelector('.image-edit-panel')?.classList.remove('video-preview-mode');
     smartInk.reset(true);
     cropState = null;
     gridJoinGroupId = '';
     smartGrid.reset();
     imageEditModeTouched = false;
-    document.getElementById('imageEditStage')?.classList.remove('overflow-x', 'overflow-y', 'preview-mode');
+    document.getElementById('imageEditStage')?.classList.remove('overflow-x', 'overflow-y', 'preview-mode', 'is-panning', 'is-panning-active');
     const cropCanvasEl = document.getElementById('cropCanvas');
-    cropCanvasEl?.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode', 'compress-mode');
+    cropCanvasEl?.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode', 'compress-mode', 'has-custom-brush-cursor');
+    if(cropCanvasEl) delete cropCanvasEl.dataset.maskTool;
     const textCanvas = editTextCanvas();
     if(textCanvas){ textCanvas.style.left = ''; textCanvas.style.top = ''; }
     updatePreviewNavButtons();
@@ -19723,8 +20419,18 @@ async function exportSmartEdit(mode, label, prepare, publish){
     smartInk.finishStroke();
     const revision = smartEditRevision;
     const current = () => imageEditMode === mode && smartEditRevision === revision && session.current();
+    const previousHtml = button.innerHTML;
+    const busyText = mode === 'mask' ? tr('smart.eraseApplying')
+        : mode === 'protection-mask' ? tr('smart.protectionMaskApplying')
+        : mode === 'brush' ? tr('smart.brushApplying')
+        : '';
     smartEditExports.add(state);
     button.disabled = true;
+    button.classList.add('is-busy');
+    if(busyText){
+        button.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4"></i><span>${escapeHtml(busyText)}</span>`;
+        refreshIcons();
+    }
     await new Promise(resolve => requestAnimationFrame(resolve));
     try {
         const base = (image.name || 'image').replace(/\.[^.]+$/, '');
@@ -19734,7 +20440,14 @@ async function exportSmartEdit(mode, label, prepare, publish){
         if(current()) toast(label + '：' + (error?.message || '请重试'));
     } finally {
         smartEditExports.delete(state);
-        if(session.open() || !cropState) button.disabled = false;
+        if(session.open() || !cropState){
+            button.disabled = false;
+            button.classList.remove('is-busy');
+            if(busyText && imageEditMode === mode && imageEditModal.classList.contains('open')){
+                button.innerHTML = previousHtml;
+                refreshIcons();
+            }
+        }
     }
 }
 
@@ -19750,7 +20463,21 @@ function exportSmartInk(mode, suffix, failure, empty, publish){
     const media = XiaomeiImageEditGeometry;
     return exportSmartEdit(mode, failure, async (base, current) => {
         if(!editCanvasHasPixels()){
-            if(empty) toast(empty);
+            if(empty){
+                toast(empty);
+                const statusEl = document.getElementById('imageCropStatus');
+                if(statusEl){
+                    statusEl.textContent = empty;
+                    statusEl.dataset.tone = 'warning';
+                    statusEl.dataset.source = 'mask-empty';
+                }
+                const statusTarget = document.getElementById(mode === 'brush' ? 'imageBrushStatus' : 'imageMaskStatus');
+                if(statusTarget){
+                    statusTarget.classList.remove('is-attention');
+                    void statusTarget.offsetWidth;
+                    statusTarget.classList.add('is-attention');
+                }
+            }
             return;
         }
         const layer = mode === 'brush'
@@ -19764,7 +20491,7 @@ function exportSmartInk(mode, suffix, failure, empty, publish){
 }
 
 function applyImageMask(){
-    return exportSmartInk('mask', '_mask', '抹除蒙版保存失败', '', async (file, {node, image, index}) => {
+    return exportSmartInk('mask', '_mask', '抹除蒙版保存失败', tr('smart.eraseEmpty'), async (file, {node, image, index}) => {
         const width = file.natural_w, height = file.natural_h;
         const rect = nodeRect(node);
         const output = createPaintNodeAt({x:rect.x + rect.width + 260, y:rect.y + 80},
@@ -21232,10 +21959,10 @@ function sizeForRun(config=settings){
     if(usesSmartGifOutput(config)) return 'auto';
     const gpt = isGptImageAutoSizeModel(config.model);
     const preferred = config.engine === 'api' && gpt ? defaultSmartApiResolution(config.model) : '1k';
-    const requested = config.resolution || preferred;
+    const requested = availableImageResolution(config.resolution, config) || preferred;
     const resolution = requested === 'auto' && gpt ? preferred : requested;
     const customSize = resolution === 'custom' ? config.customSize || customImageOutputSize(config) : '';
-    const size = apiImageSize(config.ratio || 'square', resolution, config.customRatio, customSize, seedream55Sizes(config)) || '1024x1024';
+    const size = apiImageSize(config.ratio || 'square', resolution, config.customRatio, customSize, imageModelPresetSizes(config)) || '1024x1024';
     return gpt ? normalizeGptImage2Size(size) : size;
 }
 function customImageOutputSize(config){
@@ -21273,6 +22000,8 @@ function imageRequestDimensions(config, exactSize=false){
     if(config.resolution === '1.5k' && !seedream55Sizes(config)) config = {...config, resolution:'2k'};
     const gif = usesSmartGifOutput(config);
     const outpaint = config.outpaintMode === true && config.outpaintPreserve && typeof config.outpaintPreserve === 'object';
+    const fixed = imageModelOptions(config)?.fixed_resolution;
+    if(fixed && config.resolution !== 'custom' && !outpaint) config = {...config, resolution:fixed};
     const result = {
         size:sizeForRun(config),
         aspect_ratio:gif ? '' : outpaint ? 'source' : aspectRatioForRun(config),
@@ -21283,7 +22012,13 @@ function imageRequestDimensions(config, exactSize=false){
         const outputSize = customImageOutputSize(config);
         if(outputSize) result.output_size = outputSize;
     }
-    if(!gif && !outpaint && imagePresetResolutions(config).includes(config.resolution)) result.resolution = config.resolution;
+    if(!gif && !outpaint){
+        if(fixed) result.resolution = fixed;
+        else {
+            const resolution = availableImageResolution(config.resolution, config);
+            if(imagePresetResolutions(config).includes(resolution) || (!smartConfigReady && resolution === '8k')) result.resolution = resolution;
+        }
+    }
     return result;
 }
 function displayBoxFromNaturalSize(size){
@@ -25921,7 +26656,8 @@ async function pollSmartCanvasTask(taskId, options={}){
                 action:'reject',
                 error:new ImageTaskRecoverSignal({taskId, recoverTaskId, providerId:task.provider_id, kind:'image', message:decision.message || tr('smart.errRunFailed')}),
             };
-            return {action:'reject',error:new Error(decision.message || tr('smart.errRunFailed'))};
+            if(decision.outcome) terminalError.submissionOutcome = decision.outcome;
+            return {action:'reject',error:terminalError};
         }
         return null;
 
@@ -27253,7 +27989,10 @@ function applySmartKeyEffect(event, effect){
         suppressSmartImageClicks();
     } else if(effect.type === 'arm-erase') smartConnectionEraser.hold(true);
     else if(effect.type === 'arm-rotate') isRKeyDown = true;
-    else if(effect.type === 'close-editor') closeImageEditor();
+    else if(effect.type === 'close-editor'){
+        if(imageEditMode === 'outpaint' && hasOpenOutpaintMenu()) closeOutpaintMenus();
+        else closeImageEditor();
+    }
     else if(effect.type === 'preview-step'){
         if(!smartPreview.stepVideo(effect.direction)) navigatePreviewImage(effect.direction);
     } else if(effect.type === 'toggle-assets') toggleAssetLibrary();
@@ -27267,7 +28006,10 @@ window.addEventListener('keydown', e => {
         previewMode:imageEditMode === 'preview'
     });
     prelude.effects.forEach(effect => applySmartKeyEffect(e, effect));
-    if(prelude.skipChord) return;
+    if(prelude.skipChord){
+        if(!prelude.effects.length) handleImageEditorKeydown(e);
+        return;
+    }
     const action = XiaomeiHistoryKernel.chord({
         key:e.key, ctrl:e.ctrlKey, meta:e.metaKey, alt:e.altKey, shift:e.shiftKey, repeat:e.repeat
     }, {
@@ -27317,9 +28059,12 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => {
     if(e.key === 'Control' || e.key === 'Meta') smartConnectionEraser.hold(false);
     if(String(e.key || '').toLowerCase() === 'r') isRKeyDown = false;
+    if(e.key === ' ') setImageEditorPanning(false);
 });
 window.addEventListener('blur', () => {
     finishCanvasPan();
+    setImageEditorPanning(false);
+    hideEditBrushCursor();
     if(dragState) finishSmartNodeDrag(Boolean(dragState.moved || dragState.thumbDetached));
     smartThumbnailDrag.cancel();
     promptNodeView.finishResize();
@@ -27602,6 +28347,12 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('keydown', event => {
     if(event.key === 'Escape') {
+        if(imageEditModal?.classList.contains('open') && imageEditMode === 'outpaint' && hasOpenOutpaintMenu()){
+            closeOutpaintMenus();
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
         if(smartNodeSettingsPanelState){
             closeSmartNodeSettingsPanel(true);
             event.preventDefault();
@@ -27626,26 +28377,12 @@ document.getElementById('outpaintCloseBtn')?.addEventListener('click', event => 
 document.getElementById('outpaintModelBtn')?.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    const menu = document.getElementById('outpaintModelMenu');
-    const open = !menu?.classList.contains('open');
-    document.getElementById('outpaintCountMenu')?.classList.remove('open');
-    document.getElementById('outpaintCountBtn')?.setAttribute('aria-expanded', 'false');
-    if(open) syncOutpaintModelControls();
-    menu?.classList.toggle('open', open);
-    event.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggleOutpaintMenu('outpaintModelMenu', 'outpaintModelBtn', syncOutpaintModelControls);
 });
 document.getElementById('outpaintAutoBtn')?.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    const menu = document.getElementById('outpaintSizeMenu');
-    const open = !menu?.classList.contains('open');
-    document.getElementById('outpaintResolutionMenu')?.classList.remove('open');
-    document.getElementById('outpaintResolutionBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintCountMenu')?.classList.remove('open');
-    document.getElementById('outpaintCountBtn')?.setAttribute('aria-expanded', 'false');
-    menu?.classList.toggle('open', open);
-    event.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if(open) syncOutpaintControls();
+    toggleOutpaintMenu('outpaintSizeMenu', 'outpaintAutoBtn', syncOutpaintControls);
 });
 document.querySelectorAll('[data-outpaint-resolution]').forEach(button => {
     button.addEventListener('click', event => {
@@ -27657,30 +28394,37 @@ document.querySelectorAll('[data-outpaint-resolution]').forEach(button => {
 document.getElementById('outpaintResolutionBtn')?.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    const menu = document.getElementById('outpaintResolutionMenu');
-    const open = !menu?.classList.contains('open');
-    document.getElementById('outpaintSizeMenu')?.classList.remove('open');
-    document.getElementById('outpaintAutoBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintCountMenu')?.classList.remove('open');
-    document.getElementById('outpaintCountBtn')?.setAttribute('aria-expanded', 'false');
-    menu?.classList.toggle('open', open);
-    event.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if(open) syncOutpaintControls();
+    toggleOutpaintMenu('outpaintResolutionMenu', 'outpaintResolutionBtn', syncOutpaintControls);
 });
 document.getElementById('outpaintCountBtn')?.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    const menu = document.getElementById('outpaintCountMenu');
-    const open = !menu?.classList.contains('open');
-    document.getElementById('outpaintSizeMenu')?.classList.remove('open');
-    document.getElementById('outpaintAutoBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintResolutionMenu')?.classList.remove('open');
-    document.getElementById('outpaintResolutionBtn')?.setAttribute('aria-expanded', 'false');
-    document.getElementById('outpaintModelMenu')?.classList.remove('open');
-    document.getElementById('outpaintModelBtn')?.setAttribute('aria-expanded', 'false');
-    menu?.classList.toggle('open', open);
-    event.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if(open) syncOutpaintControls();
+    toggleOutpaintMenu('outpaintCountMenu', 'outpaintCountBtn', syncOutpaintControls);
+});
+document.getElementById('outpaintQualityBtn')?.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleOutpaintMenu('outpaintQualityMenu', 'outpaintQualityBtn', syncOutpaintQualityControls);
+});
+document.querySelectorAll('[data-outpaint-quality]').forEach(button => {
+    button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        setOutpaintQualityPreset(button.dataset.outpaintQuality || 'auto');
+    });
+});
+document.getElementById('outpaintQuality')?.addEventListener('change', () => {
+    syncOutpaintQualityControls();
+});
+document.getElementById('outpaintWarningBadge')?.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    setOutpaintResolutionPreset('4k');
+});
+document.getElementById('outpaintCenterBtn')?.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if(imageEditMode === 'outpaint' && cropState) smartImageEditor.centerOutpaintSource();
 });
 document.querySelectorAll('[data-outpaint-scale]').forEach(button => {
     button.addEventListener('click', event => {
@@ -27696,6 +28440,17 @@ document.getElementById('outpaintRunBtn')?.addEventListener('click', event => {
 });
 document.getElementById('outpaintPrompt')?.addEventListener('input', event => {
     event.stopPropagation();
+    syncOutpaintPromptClear();
+});
+document.getElementById('outpaintPromptClear')?.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const input = document.getElementById('outpaintPrompt');
+    if(input){
+        input.value = '';
+        input.focus();
+    }
+    syncOutpaintPromptClear();
 });
 imageEditModal.addEventListener('click', event => {
     if(!event.target.closest('#outpaintSizeControl')){
@@ -27713,6 +28468,10 @@ imageEditModal.addEventListener('click', event => {
     if(!event.target.closest('#outpaintModelControl')){
         document.getElementById('outpaintModelMenu')?.classList.remove('open');
         document.getElementById('outpaintModelBtn')?.setAttribute('aria-expanded', 'false');
+    }
+    if(!event.target.closest('#outpaintQualityControl')){
+        document.getElementById('outpaintQualityMenu')?.classList.remove('open');
+        document.getElementById('outpaintQualityBtn')?.setAttribute('aria-expanded', 'false');
     }
 });
 document.querySelectorAll('[data-image-edit-mode]').forEach(btn => {

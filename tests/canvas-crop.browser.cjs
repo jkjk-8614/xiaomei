@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const {test} = require('node:test');
 const {chromium} = require('../tools/commerce-analysis/node_modules/playwright');
@@ -21,13 +22,24 @@ test('crop and file compression update image references, retain failed edits, an
     let failUpload = true;
     let savedPng = null;
     const compressedPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUAQMAAACgZR+HAAAABlBMVEUAAAAAAAClZ7nPAAAADElEQVR42mNgoD0AAABkAAG4me+ZAAAAAElFTkSuQmCC', 'base64');
+    const server = http.createServer((request, response) => {
+        const url = new URL(request.url, 'http://127.0.0.1');
+        if(url.pathname !== '/api/download-output' || url.searchParams.get('url') !== '/output/compressed.png'){
+            response.writeHead(404).end();
+            return;
+        }
+        response.writeHead(200, {'Content-Type':'image/png','Content-Disposition':'attachment; filename="compressed.png"'}).end(compressedPng);
+    });
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
     let compressionTarget = 0;
     let holdUpload;
-    await page.route('**/*', route => {
+    await page.context().route('**/*', route => {
         const request = route.request();
         const url = new URL(request.url());
         const pathname = url.pathname;
-        if(url.hostname !== 'canvas-crop.test') return route.abort();
+        if(url.origin !== origin) return route.abort();
         if(pathname.startsWith('/static/')){
             const file = path.resolve(root, '.' + decodeURIComponent(pathname));
             assert.ok(file.startsWith(root + path.sep));
@@ -57,14 +69,15 @@ test('crop and file compression update image references, retain failed edits, an
             savedPng = multipart.subarray(start, end);
             return route.fulfill({json:{files:[{url:'/output/cropped.png',name:'cropped.png',kind:'image'}]}});
         }
-        if(pathname === '/output/compressed.png') return route.fulfill({contentType:'image/png',body:compressedPng});
+        if(pathname === '/output/compressed.png') return route.fulfill({contentType:'image/png',headers:{'content-length':String(compressedPng.length)},body:compressedPng});
+        if(pathname === '/api/download-output') return route.continue();
         if(pathname === '/output/cropped.png' && savedPng) return route.fulfill({contentType:'image/png',body:savedPng});
         if(pathname === '/output/long-source.png') return route.fulfill({contentType:'image/svg+xml',body:longSource});
         if(pathname === '/output/source.png' || pathname === '/api/media-preview') return route.fulfill({contentType:'image/svg+xml',body:source});
         return route.fulfill({json:{skills:[],categories:[],libraries:[],items:[],workflows:[],batches:[],api_providers:[]}});
     });
 
-    await page.goto('http://canvas-crop.test/static/smart-canvas.html?id=crop-fixture');
+    await page.goto(`${origin}/static/smart-canvas.html?id=crop-fixture`);
     await page.waitForFunction(() => document.getElementById('smartTitle')?.textContent === 'Crop fixture');
     await page.evaluate(() => {
         const node = createNode(200,200,[{
@@ -175,7 +188,7 @@ test('crop and file compression update image references, retain failed edits, an
     assert.equal(await page.evaluate(() => nodes.find(node => node.id === cropFixtureId).images[0].url), '/output/cropped.png');
     assert.equal(await page.evaluate(() => imageEditModal.classList.contains('open') && imageEditMode === 'compress'), true);
 
-    const targetSize = page.getByRole('spinbutton', {name:'目标体积', exact:true});
+    const targetSize = page.getByRole('spinbutton', {name:'体积上限', exact:true});
     const unit = page.getByRole('combobox', {name:'体积单位', exact:true});
     const compressApply = page.getByRole('button', {name:'压缩并保存', exact:true});
     await targetSize.fill('183.5');
@@ -204,7 +217,13 @@ test('crop and file compression update image references, retain failed edits, an
     assert.equal(compressionTarget, targetBytes);
     const compressed = await page.evaluate(() => nodes.find(node => node.id === cropFixtureId).images[0]);
     assert.deepEqual([compressed.natural_w, compressed.natural_h, compressed.role], [30,20,'product']);
-    assert.match(await page.locator('#toast').innerText(), /图片体积从/);
+    const actualSize = `${compressedPng.length} B`;
+    assert.equal(await page.locator('#toast').innerText(), `图片体积从 ${savedPng.length} B 压缩到 ${actualSize}`);
+    await toolbar.locator('.image-wrap').hover();
+    await page.waitForFunction(({id, size}) => document.querySelector(`.image-node[data-id="${id}"] .image-resolution-size`)?.textContent === size, {id:fixtureId, size:actualSize});
+    const download = page.waitForEvent('download');
+    await toolbar.locator('[data-smart-node-action="download"]').click();
+    assert.deepEqual(fs.readFileSync(await (await download).path()), compressedPng);
     assert.equal(await page.evaluate(() => {
         performUndo();
         return nodes.find(node => node.id === cropFixtureId).images[0].url;

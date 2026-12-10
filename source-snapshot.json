@@ -12,6 +12,9 @@
     "static/js/xiaomei-node-kernel.js",
     "static/js/xiaomei-shell-kernel.js",
     "static/js/xiaomei-viewport-kernel.js",
+    "image_request_transport.py",
+    "static/js/image-network.js",
+    "static/js/image-task-client.js",
     "main.py",
     "runtime_paths.py",
     "skill_capabilities.py",
@@ -86,8 +89,8 @@
   "files": [
     {
       "path": "API/.env.example",
-      "sourceSha256": "d0c8a3f5efff0061f9b2791d8dd109597323270911ea2e7eb73b580df08e0048",
-      "releaseSha256": "d0c8a3f5efff0061f9b2791d8dd109597323270911ea2e7eb73b580df08e0048"
+      "sourceSha256": "048cb71daafed3f64a90e28ecb523f0e58469433eaf5055da36ef39ff9d1aac3",
+      "releaseSha256": "048cb71daafed3f64a90e28ecb523f0e58469433eaf5055da36ef39ff9d1aac3"
     },
     {
       "path": "ComfyUI/integration/__init__.py",
@@ -341,13 +344,13 @@
     },
     {
       "path": "canvas_folder_batches.py",
-      "sourceSha256": "b68bdf10f43e355d5d93bd06f3226498fdae52d79ae382ecd833e9896d36d032",
-      "releaseSha256": "b68bdf10f43e355d5d93bd06f3226498fdae52d79ae382ecd833e9896d36d032"
+      "sourceSha256": "28b695535f83199c7bed6f14b35ac57b4a30cd313eea3c1502ab06ea93af123c",
+      "releaseSha256": "28b695535f83199c7bed6f14b35ac57b4a30cd313eea3c1502ab06ea93af123c"
     },
     {
       "path": "canvas_image_layers.py",
-      "sourceSha256": "a9636f938cb7a6e0420fe973e7765abc455d6c9292e7a775d8f028291010e457",
-      "releaseSha256": "a9636f938cb7a6e0420fe973e7765abc455d6c9292e7a775d8f028291010e457"
+      "sourceSha256": "1e7eead59c2ea513373b95dd55e14ae6cdaa44f3df8087fdd0c6b86f4de77204",
+      "releaseSha256": "1e7eead59c2ea513373b95dd55e14ae6cdaa44f3df8087fdd0c6b86f4de77204"
     },
     {
       "path": "canvas_layer_cutouts.py",
@@ -431,8 +434,8 @@
     },
     {
       "path": "design_brain_bots.py",
-      "sourceSha256": "02832d464db9a35e035da110fddef1703afd907f474c9f24d56bdba542c8e98a",
-      "releaseSha256": "02832d464db9a35e035da110fddef1703afd907f474c9f24d56bdba542c8e98a"
+      "sourceSha256": "ac3b64d2d496eb61500a00637b7ec2d5f7800f9c77b140657fff6da1b7130dc2",
+      "releaseSha256": "ac3b64d2d496eb61500a00637b7ec2d5f7800f9c77b140657fff6da1b7130dc2"
     },
     {
       "path": "design_brain_decisions.py",
@@ -471,8 +474,8 @@
     },
     {
       "path": "design_brain_tools.py",
-      "sourceSha256": "6d5ea0d56724210a3848eb8804a630adaa218950cedfd74d989776e2094fbe73",
-      "releaseSha256": "6d5ea0d56724210a3848eb8804a630adaa218950cedfd74d989776e2094fbe73"
+      "sourceSha256": "56d8cff83e7bc7382322f6b5310002a0b66bb0a6dc3241adf6f193b8428c2820",
+      "releaseSha256": "56d8cff83e7bc7382322f6b5310002a0b66bb0a6dc3241adf6f193b8428c2820"
     },
     {
       "path": "design_brain_turns.py",
@@ -561,8 +564,8 @@
     },
     {
       "path": "desktop/main.cjs",
-      "sourceSha256": "f301cfb3763c0f4b23e79f7ef9440378f94e4611eb959967175f975d13d0aeb0",
-      "releaseSha256": "f301cfb3763c0f4b23e79f7ef9440378f94e4611eb959967175f975d13d0aeb0"
+      "sourceSha256": "a5f30f72086809fd47a71e5ff4d164729ce088d33382eaa8c6a68b124bdc2e9c",
+      "releaseSha256": "a5f30f72086809fd47a71e5ff4d164729ce088d33382eaa8c6a68b124bdc2e9c"
     },
     {
       "path": "desktop/marketplace-assistant.cjs",
@@ -655,6 +658,11 @@
       "releaseSha256": "b89c61c8061941246665999e27f318ff79391045991e962c207935ff4460eb5e"
     },
     {
+      "path": "image_request_transport.py",
+      "sourceSha256": "360d7ee4ac4498fac75c33707347129554546501e33044c953dba08f14b505be",
+      "releaseSha256": "360d7ee4ac4498fac75c33707347129554546501e33044c953dba08f14b505be"
+    },
+    {
       "path": "image_result_recovery.py",
       "sourceSha256": "cf61cac319c76123ed013e40a0e88f833bc951641a3bf301a948d99ab85c20ed",
       "releaseSha256": "cf61cac319c76123ed013e40a0e88f833bc951641a3bf301a948d99ab85c20ed"
@@ -731,8 +739,8 @@
     },
     {
       "path": "main.py",
-      "sourceSha256": "6ef963df96e841764ccd3c154b8dbded1495fe9b196f790d1fe99a336a9b6d05",
-      "releaseSha256": "6ef963df96e841764ccd3c154b8dbded1495fe9b196f790d1fe99a336a9b6d05"
+      "sourceSha256": "9cde6040d270f1a3e7e3a1c4d48353cc02e75ee317e2ecfa472718226f915924",
+      "releaseSha256": "9cde6040d270f1a3e7e3a1c4d48353cc02e75ee317e2ecfa472718226f915924"
     },
     {
       "path": "mcp_settings.py",
@@ -746,8 +754,8 @@
     },
     {
       "path": "media_formats.py",
-      "sourceSha256": "86adcb64c70d344a5a5cf1d61fbbb5a475fe4a46e8489e1c7df0880beb664522",
-      "releaseSha256": "86adcb64c70d344a5a5cf1d61fbbb5a475fe4a46e8489e1c7df0880beb664522"
+      "sourceSha256": "b1edbfe0a6a44864a10efef96a639505e6459f76ad173a350d63c499593008bb",
+      "releaseSha256": "b1edbfe0a6a44864a10efef96a639505e6459f76ad173a350d63c499593008bb"
     },
     {
       "path": "media_paths.py",
@@ -766,8 +774,8 @@
     },
     {
       "path": "media_result_payloads.py",
-      "sourceSha256": "12b08685cc48abe355021490ec6020690edbc9cce6fd9ff366b6f1ee00e190fd",
-      "releaseSha256": "12b08685cc48abe355021490ec6020690edbc9cce6fd9ff366b6f1ee00e190fd"
+      "sourceSha256": "7ef64c8f845ab448b6e7ed796ab86915850a399eff47a9c1004ff98090711a8b",
+      "releaseSha256": "7ef64c8f845ab448b6e7ed796ab86915850a399eff47a9c1004ff98090711a8b"
     },
     {
       "path": "media_results.py",
@@ -781,8 +789,8 @@
     },
     {
       "path": "multi_agent_api.py",
-      "sourceSha256": "0ce47aa60b161e61c0a3583537525bef35d497d9b028850c0be823d829afa2d2",
-      "releaseSha256": "0ce47aa60b161e61c0a3583537525bef35d497d9b028850c0be823d829afa2d2"
+      "sourceSha256": "0864aec642b37a82a5855a284f54f1605b6cf8474b5c2e5598009780260e8578",
+      "releaseSha256": "0864aec642b37a82a5855a284f54f1605b6cf8474b5c2e5598009780260e8578"
     },
     {
       "path": "multi_agent_runtime.py",
@@ -796,8 +804,8 @@
     },
     {
       "path": "network_diagnostics.py",
-      "sourceSha256": "f9c42eb087bcaf2262d02e9d58a03ab2001d342ac4789f9d7c49bdb60fceab5a",
-      "releaseSha256": "f9c42eb087bcaf2262d02e9d58a03ab2001d342ac4789f9d7c49bdb60fceab5a"
+      "sourceSha256": "c817a3e6eda3775ec3938b45ba9228d7487830a2465e57f3733c150312068cc3",
+      "releaseSha256": "c817a3e6eda3775ec3938b45ba9228d7487830a2465e57f3733c150312068cc3"
     },
     {
       "path": "physical_dimensions.py",
@@ -841,8 +849,8 @@
     },
     {
       "path": "provider_discovery.py",
-      "sourceSha256": "26ce261c88a9b69826ec4196711d8d09a6c8575b0e10ff606b1eca9b8d8284e3",
-      "releaseSha256": "26ce261c88a9b69826ec4196711d8d09a6c8575b0e10ff606b1eca9b8d8284e3"
+      "sourceSha256": "6299b031689f4c1f31a76aa2e4238416135333cd14ed800be11cebdcb13b594e",
+      "releaseSha256": "6299b031689f4c1f31a76aa2e4238416135333cd14ed800be11cebdcb13b594e"
     },
     {
       "path": "provider_icons.py",
@@ -861,13 +869,13 @@
     },
     {
       "path": "requirements-lock.txt",
-      "sourceSha256": "3c0411c34ad4977bfc14dedc514811cc795f0daf6f36159743779b7c24633ef0",
-      "releaseSha256": "3c0411c34ad4977bfc14dedc514811cc795f0daf6f36159743779b7c24633ef0"
+      "sourceSha256": "42326395b718c9f3de54c1c9c2e82a9f6fc2c4c873b4a4d28c29c4f4b6b140f9",
+      "releaseSha256": "42326395b718c9f3de54c1c9c2e82a9f6fc2c4c873b4a4d28c29c4f4b6b140f9"
     },
     {
       "path": "requirements.txt",
-      "sourceSha256": "3626bff9439f2708e0f42eeb8fe28c87ea387e178cbf3ebdfae469c4083fd4dd",
-      "releaseSha256": "3626bff9439f2708e0f42eeb8fe28c87ea387e178cbf3ebdfae469c4083fd4dd"
+      "sourceSha256": "4d58f965df7e281ecb0b31ce47e57fb73c5159c99c1bd36989d4f83c4c766980",
+      "releaseSha256": "4d58f965df7e281ecb0b31ce47e57fb73c5159c99c1bd36989d4f83c4c766980"
     },
     {
       "path": "responses_images.py",
@@ -931,43 +939,43 @@
     },
     {
       "path": "static/angle.html",
-      "sourceSha256": "4a71c8cd555951f4460caa4b38799d039f4ced067fcb7917356140082d79663f",
-      "releaseSha256": "4a71c8cd555951f4460caa4b38799d039f4ced067fcb7917356140082d79663f"
+      "sourceSha256": "6af0091b1b0717e864b6cf8bc1c87bcc8411f0896f7df1c989bd840dc61d97e5",
+      "releaseSha256": "6af0091b1b0717e864b6cf8bc1c87bcc8411f0896f7df1c989bd840dc61d97e5"
     },
     {
       "path": "static/api-settings.html",
-      "sourceSha256": "dce04b76a3635a77ef34a38abda29abe1ab2d638e3279ef14447084f55f4fa57",
-      "releaseSha256": "dce04b76a3635a77ef34a38abda29abe1ab2d638e3279ef14447084f55f4fa57"
+      "sourceSha256": "a6616d56842bba39eb0d23110343b42f9f98821522cf481769ab33905b20aeca",
+      "releaseSha256": "a6616d56842bba39eb0d23110343b42f9f98821522cf481769ab33905b20aeca"
     },
     {
       "path": "static/asset-manager.html",
-      "sourceSha256": "409e1785fb43fb1ef8a6fadd209d05ba16cdb50cf3773eeca49dc5ecde5eed95",
-      "releaseSha256": "409e1785fb43fb1ef8a6fadd209d05ba16cdb50cf3773eeca49dc5ecde5eed95"
+      "sourceSha256": "607aca669acf467f5405aafdf7b5e23c04ac97df4de1f65c5288c6297e831b89",
+      "releaseSha256": "607aca669acf467f5405aafdf7b5e23c04ac97df4de1f65c5288c6297e831b89"
     },
     {
       "path": "static/canvas-engine-preview.html",
-      "sourceSha256": "16207e4a197435a45f03459837d5a48d5ca7fa3736047a1fc888a1424b723a78",
-      "releaseSha256": "16207e4a197435a45f03459837d5a48d5ca7fa3736047a1fc888a1424b723a78"
+      "sourceSha256": "f1cfa0131272a0c365569934fbf92c9a74b2d114cdf64a48c068a63b57d1ecbd",
+      "releaseSha256": "f1cfa0131272a0c365569934fbf92c9a74b2d114cdf64a48c068a63b57d1ecbd"
     },
     {
       "path": "static/canvas-list.html",
-      "sourceSha256": "712a470dfcbf017b88ca8efc5ee0de72a8a98006b8abb80e145ae7a6aca090f2",
-      "releaseSha256": "712a470dfcbf017b88ca8efc5ee0de72a8a98006b8abb80e145ae7a6aca090f2"
+      "sourceSha256": "5d1109b74b3adf204c32155497ee20e3758c5b69df350983ad27d5f8218e0f39",
+      "releaseSha256": "5d1109b74b3adf204c32155497ee20e3758c5b69df350983ad27d5f8218e0f39"
     },
     {
       "path": "static/canvas.html",
-      "sourceSha256": "fc41503f17f40cb8637d1bb9cd39e10579ae6b7c11c8b16ef9488449d1449c14",
-      "releaseSha256": "fc41503f17f40cb8637d1bb9cd39e10579ae6b7c11c8b16ef9488449d1449c14"
+      "sourceSha256": "e72bb503c4372a2b2611241317c82eb94b7f51b8b9ed0fa63ac350762d8d0ba9",
+      "releaseSha256": "e72bb503c4372a2b2611241317c82eb94b7f51b8b9ed0fa63ac350762d8d0ba9"
     },
     {
       "path": "static/commerce-analysis.html",
-      "sourceSha256": "258ae759204b5adbdc838fae15dfe8cb148f92186b9cb7fa102e8c61f25d277d",
-      "releaseSha256": "258ae759204b5adbdc838fae15dfe8cb148f92186b9cb7fa102e8c61f25d277d"
+      "sourceSha256": "b64334d1ae1bf391f181a8a8672ad39476101729b19759088e54d079c0905f5f",
+      "releaseSha256": "b64334d1ae1bf391f181a8a8672ad39476101729b19759088e54d079c0905f5f"
     },
     {
       "path": "static/commerce.html",
-      "sourceSha256": "d42af3e1f8737ed6c7bd829d1eb5fabfc302f23a9a4ecf2f21c394f023c2f13f",
-      "releaseSha256": "d42af3e1f8737ed6c7bd829d1eb5fabfc302f23a9a4ecf2f21c394f023c2f13f"
+      "sourceSha256": "fda18c31757b3586f34709a71addd426de24e115f708c7521bd769c8fbb39ba9",
+      "releaseSha256": "fda18c31757b3586f34709a71addd426de24e115f708c7521bd769c8fbb39ba9"
     },
     {
       "path": "static/css/api-recommendations.css",
@@ -1071,8 +1079,8 @@
     },
     {
       "path": "static/css/fluent-ui.css",
-      "sourceSha256": "5a4fe3eafaa3888890dd1f3001556a63a49c9f1ae97839c40dc7baaf4ab337ea",
-      "releaseSha256": "5a4fe3eafaa3888890dd1f3001556a63a49c9f1ae97839c40dc7baaf4ab337ea"
+      "sourceSha256": "b0bf921db821ef4228545d757cca9be9aa7419baf40a1bc384eb7b05e18d78f0",
+      "releaseSha256": "b0bf921db821ef4228545d757cca9be9aa7419baf40a1bc384eb7b05e18d78f0"
     },
     {
       "path": "static/css/gpt-chat-reference.css",
@@ -1141,8 +1149,8 @@
     },
     {
       "path": "static/css/smart-canvas.css",
-      "sourceSha256": "15017ca79da810a3effb24b09e64141865eefb252d5963c27d192b6569757db4",
-      "releaseSha256": "15017ca79da810a3effb24b09e64141865eefb252d5963c27d192b6569757db4"
+      "sourceSha256": "0b2c8822d4d1211f0f0e07de1fc52504a90c69eb8b376433633dbf785b6927e4",
+      "releaseSha256": "0b2c8822d4d1211f0f0e07de1fc52504a90c69eb8b376433633dbf785b6927e4"
     },
     {
       "path": "static/css/smart-detail-slice.css",
@@ -1206,18 +1214,18 @@
     },
     {
       "path": "static/enhance.html",
-      "sourceSha256": "0d21a8121245578d9507f70f9526567f129ff10df68126e991833c708602f816",
-      "releaseSha256": "0d21a8121245578d9507f70f9526567f129ff10df68126e991833c708602f816"
+      "sourceSha256": "88456da1ba5f1daf00f34259994a03bf601a1a44e83d18bc723fb73503dab889",
+      "releaseSha256": "88456da1ba5f1daf00f34259994a03bf601a1a44e83d18bc723fb73503dab889"
     },
     {
       "path": "static/gpt-chat.html",
-      "sourceSha256": "d4337ac1d14d0d357b298dab28d4a7c4bed3d7ee052401844f439bd3386b8294",
-      "releaseSha256": "d4337ac1d14d0d357b298dab28d4a7c4bed3d7ee052401844f439bd3386b8294"
+      "sourceSha256": "54f58569cdbdf37700435b81dbed56f8e44375b740e3cdb067e787a6e35e2efa",
+      "releaseSha256": "54f58569cdbdf37700435b81dbed56f8e44375b740e3cdb067e787a6e35e2efa"
     },
     {
       "path": "static/history.html",
-      "sourceSha256": "1174b074f2bac95ad35a853a210bea0fa1e2759058da54d8836b465f6c8e5a4e",
-      "releaseSha256": "1174b074f2bac95ad35a853a210bea0fa1e2759058da54d8836b465f6c8e5a4e"
+      "sourceSha256": "d8723efbc81de94a6ea4ddb90ac3faf75cb5d7a571449957d0f6528f7eea7fd8",
+      "releaseSha256": "d8723efbc81de94a6ea4ddb90ac3faf75cb5d7a571449957d0f6528f7eea7fd8"
     },
     {
       "path": "static/images/RunningHub-B.png",
@@ -1336,8 +1344,8 @@
     },
     {
       "path": "static/index.html",
-      "sourceSha256": "967a657bc61471e9f78457e208fff621e8aea6276b0ce5db31bd1a8b8ecf4d30",
-      "releaseSha256": "967a657bc61471e9f78457e208fff621e8aea6276b0ce5db31bd1a8b8ecf4d30"
+      "sourceSha256": "edfea4c6967bb7d5e1b72623d1cd1503adb97c254b70c4a3558a1bec82bf510c",
+      "releaseSha256": "edfea4c6967bb7d5e1b72623d1cd1503adb97c254b70c4a3558a1bec82bf510c"
     },
     {
       "path": "static/js/api-recommendations.js",
@@ -1351,8 +1359,8 @@
     },
     {
       "path": "static/js/api-settings-models.js",
-      "sourceSha256": "0945c3cd12c5e7acd931c2ec97278a80b23712aead6039b27c6f2cb7b9257515",
-      "releaseSha256": "0945c3cd12c5e7acd931c2ec97278a80b23712aead6039b27c6f2cb7b9257515"
+      "sourceSha256": "211db040013516e09c1a21d8042f877432898c6a9c4ed7fa277d9fc1f3e24c0e",
+      "releaseSha256": "211db040013516e09c1a21d8042f877432898c6a9c4ed7fa277d9fc1f3e24c0e"
     },
     {
       "path": "static/js/api-settings-navigation.js",
@@ -1501,8 +1509,8 @@
     },
     {
       "path": "static/js/canvas-list.js",
-      "sourceSha256": "a1129d84da8be1209528a21738b0fde654e02d0a8c29b9e52d7728a171c390df",
-      "releaseSha256": "a1129d84da8be1209528a21738b0fde654e02d0a8c29b9e52d7728a171c390df"
+      "sourceSha256": "10a1ef55766f3125896312077335030ec1a359ae3856d8d1617684e7b526b3a6",
+      "releaseSha256": "10a1ef55766f3125896312077335030ec1a359ae3856d8d1617684e7b526b3a6"
     },
     {
       "path": "static/js/canvas-media-links.js",
@@ -1531,8 +1539,8 @@
     },
     {
       "path": "static/js/classic-canvas-annotations.js",
-      "sourceSha256": "7db4f1e9dd00e3c99bd1bda789eb68e856b9de0302a5a4e4331438193a1e82cf",
-      "releaseSha256": "7db4f1e9dd00e3c99bd1bda789eb68e856b9de0302a5a4e4331438193a1e82cf"
+      "sourceSha256": "5de989d26c3741be228e84e04b74f4b5632385f8395feafe24657758dafdc4b0",
+      "releaseSha256": "5de989d26c3741be228e84e04b74f4b5632385f8395feafe24657758dafdc4b0"
     },
     {
       "path": "static/js/classic-canvas-assets.js",
@@ -1721,8 +1729,8 @@
     },
     {
       "path": "static/js/commerce.js",
-      "sourceSha256": "a9791a88a517d56a592d894bf18fa17d14b7b816cd60790dce9918d17be53484",
-      "releaseSha256": "a9791a88a517d56a592d894bf18fa17d14b7b816cd60790dce9918d17be53484"
+      "sourceSha256": "011e574e4112a12d60a6f2751a40533ab50cb09fff8a1ef2c537593261c04eda",
+      "releaseSha256": "011e574e4112a12d60a6f2751a40533ab50cb09fff8a1ef2c537593261c04eda"
     },
     {
       "path": "static/js/design-brain-progress.js",
@@ -1756,8 +1764,8 @@
     },
     {
       "path": "static/js/i18n.js",
-      "sourceSha256": "b2c3d65e181f8128ab7a2b7d4c99230165368fa9a67c3594998cf0e39c23addd",
-      "releaseSha256": "b2c3d65e181f8128ab7a2b7d4c99230165368fa9a67c3594998cf0e39c23addd"
+      "sourceSha256": "fb09d3db6ca2acf00faed32e0ad6a82076486e80ecd46f666a23d365ec9a5ddd",
+      "releaseSha256": "fb09d3db6ca2acf00faed32e0ad6a82076486e80ecd46f666a23d365ec9a5ddd"
     },
     {
       "path": "static/js/i18n/api-settings.js",
@@ -1776,8 +1784,8 @@
     },
     {
       "path": "static/js/i18n/smart-canvas.js",
-      "sourceSha256": "b6604d4ac640cb29d79c3e03be8a98920886cab008a05b03a7ee4ee739acc15b",
-      "releaseSha256": "b6604d4ac640cb29d79c3e03be8a98920886cab008a05b03a7ee4ee739acc15b"
+      "sourceSha256": "e1f932975e8a8797d98af61ac87e057c391ca2cff5c6748321fb8fc65e230862",
+      "releaseSha256": "e1f932975e8a8797d98af61ac87e057c391ca2cff5c6748321fb8fc65e230862"
     },
     {
       "path": "static/js/i18n/studio.js",
@@ -1806,8 +1814,8 @@
     },
     {
       "path": "static/js/image-network.js",
-      "sourceSha256": "20cd6dd3634511ff1701895e0c2fe0c083391337af3104ca3727c1b9427431c9",
-      "releaseSha256": "20cd6dd3634511ff1701895e0c2fe0c083391337af3104ca3727c1b9427431c9"
+      "sourceSha256": "f7c72d2eddb2f187d3c54f32094509396ab91068f8f0cdff5bf9e7bca52056bc",
+      "releaseSha256": "f7c72d2eddb2f187d3c54f32094509396ab91068f8f0cdff5bf9e7bca52056bc"
     },
     {
       "path": "static/js/image-space.js",
@@ -1816,8 +1824,8 @@
     },
     {
       "path": "static/js/image-task-client.js",
-      "sourceSha256": "8c64a17c9e4ffe6e91aba5ca2c93443d3c410676083c91dca945d03cbbdc5189",
-      "releaseSha256": "8c64a17c9e4ffe6e91aba5ca2c93443d3c410676083c91dca945d03cbbdc5189"
+      "sourceSha256": "6ce888a905e2bf4e9bc1fe36d4572f1432df5d8de1fd12ae8c7d334ecbf30eb3",
+      "releaseSha256": "6ce888a905e2bf4e9bc1fe36d4572f1432df5d8de1fd12ae8c7d334ecbf30eb3"
     },
     {
       "path": "static/js/legacy-common.js",
@@ -1941,8 +1949,8 @@
     },
     {
       "path": "static/js/smart-canvas-image-editor.js",
-      "sourceSha256": "f927749be77636d800ce50a4222d99b5c5b28e670ed9a9e7db19d21d5f9328f5",
-      "releaseSha256": "f927749be77636d800ce50a4222d99b5c5b28e670ed9a9e7db19d21d5f9328f5"
+      "sourceSha256": "1fbeb59afccf31e5c4e084fb3293f6068cd16f82e8be1e8574abbdd6565e78a3",
+      "releaseSha256": "1fbeb59afccf31e5c4e084fb3293f6068cd16f82e8be1e8574abbdd6565e78a3"
     },
     {
       "path": "static/js/smart-canvas-local-assets.js",
@@ -1991,8 +1999,8 @@
     },
     {
       "path": "static/js/smart-canvas-preview.js",
-      "sourceSha256": "4de5c1feb4dca65eb21c6b38bd17b98c3b7db99e235dd59686b923fa29d65c8a",
-      "releaseSha256": "4de5c1feb4dca65eb21c6b38bd17b98c3b7db99e235dd59686b923fa29d65c8a"
+      "sourceSha256": "1457b8a6a3e36c5d3d67ced1d69786f9950370dd5ac8af12836dcfbbce9323d5",
+      "releaseSha256": "1457b8a6a3e36c5d3d67ced1d69786f9950370dd5ac8af12836dcfbbce9323d5"
     },
     {
       "path": "static/js/smart-canvas-prompt-content.js",
@@ -2066,8 +2074,8 @@
     },
     {
       "path": "static/js/smart-canvas.js",
-      "sourceSha256": "0ccf062734acedf1d202a2608a243293e15ef9c35ac3c6baf20c7165009f0534",
-      "releaseSha256": "0ccf062734acedf1d202a2608a243293e15ef9c35ac3c6baf20c7165009f0534"
+      "sourceSha256": "5ec8215e620f363072ebfd369586059fffd80163c047b059fe8a419eb886da75",
+      "releaseSha256": "5ec8215e620f363072ebfd369586059fffd80163c047b059fe8a419eb886da75"
     },
     {
       "path": "static/js/smart-color-node.js",
@@ -2116,8 +2124,8 @@
     },
     {
       "path": "static/js/studio-api-image.js",
-      "sourceSha256": "b270aa2998606fe1db7e151a8d7497b830fa64254bcd848b582d1a24c8741c59",
-      "releaseSha256": "b270aa2998606fe1db7e151a8d7497b830fa64254bcd848b582d1a24c8741c59"
+      "sourceSha256": "551f73266ca349c49fb46f03d69c142c3deefab30384d03789124a25f22dac40",
+      "releaseSha256": "551f73266ca349c49fb46f03d69c142c3deefab30384d03789124a25f22dac40"
     },
     {
       "path": "static/js/task-manager.js",
@@ -2156,8 +2164,8 @@
     },
     {
       "path": "static/js/xiaomei-dispatch-kernel.js",
-      "sourceSha256": "6c6d9c9ee5d387d0bd6400c2b1341da981c4d0d8593954df014c7a19f947bd52",
-      "releaseSha256": "6c6d9c9ee5d387d0bd6400c2b1341da981c4d0d8593954df014c7a19f947bd52"
+      "sourceSha256": "8d97c49860b38d14fe1f2882ba1198e12e5f4d34109980517978ccc5e37038dc",
+      "releaseSha256": "8d97c49860b38d14fe1f2882ba1198e12e5f4d34109980517978ccc5e37038dc"
     },
     {
       "path": "static/js/xiaomei-document-kernel.js",
@@ -2221,13 +2229,13 @@
     },
     {
       "path": "static/klein.html",
-      "sourceSha256": "c27f97e074dfad59663ea0ba17625a483bf732376cbe9d04e8e69b9da1a3e24c",
-      "releaseSha256": "c27f97e074dfad59663ea0ba17625a483bf732376cbe9d04e8e69b9da1a3e24c"
+      "sourceSha256": "6d3c1b00cc75a84c4200bbb26a63514bd1d66c749fae8a6cd09e36dc3255f840",
+      "releaseSha256": "6d3c1b00cc75a84c4200bbb26a63514bd1d66c749fae8a6cd09e36dc3255f840"
     },
     {
       "path": "static/online.html",
-      "sourceSha256": "46d027a7b8422af91676b30552f8e0f0e7dc14503a8501618e5076840ca8ba94",
-      "releaseSha256": "46d027a7b8422af91676b30552f8e0f0e7dc14503a8501618e5076840ca8ba94"
+      "sourceSha256": "1e6ad2454994789630e93998c2c1ea8e5f2c617845210d9fc731a79ae6e253e1",
+      "releaseSha256": "1e6ad2454994789630e93998c2c1ea8e5f2c617845210d9fc731a79ae6e253e1"
     },
     {
       "path": "static/photocraft/.htaccess",
@@ -2326,8 +2334,8 @@
     },
     {
       "path": "static/smart-canvas.html",
-      "sourceSha256": "6dc12ac260a71cd1a965b9796b74e903eee8298044f67ddb60bed8cbdd4d47b1",
-      "releaseSha256": "6dc12ac260a71cd1a965b9796b74e903eee8298044f67ddb60bed8cbdd4d47b1"
+      "sourceSha256": "f7de181d966a4386057ca984d1de83376366695f1589e71dd099dc8657cf0029",
+      "releaseSha256": "f7de181d966a4386057ca984d1de83376366695f1589e71dd099dc8657cf0029"
     },
     {
       "path": "static/sw.js",
@@ -2341,13 +2349,13 @@
     },
     {
       "path": "static/task-manager.html",
-      "sourceSha256": "66d8bcfa55848824aee7cc3cec33d2ba9729e6e10123af3719a4534c2edcfb01",
-      "releaseSha256": "66d8bcfa55848824aee7cc3cec33d2ba9729e6e10123af3719a4534c2edcfb01"
+      "sourceSha256": "360c73b3bff392e6aa7caa817e881e50cfe57d3c9bc9a4e1a4e48fe8be8b38e5",
+      "releaseSha256": "360c73b3bff392e6aa7caa817e881e50cfe57d3c9bc9a4e1a4e48fe8be8b38e5"
     },
     {
       "path": "static/update-notes.json",
       "sourceSha256": "1a1a3bf638204126f3ebd0e4fc4a862e5b65349e83f5c2547911a5da24ec4f14",
-      "releaseSha256": "0fd218bfe4af73f7dc69df2ffa454bed3c15d741b7eeef3221f345e932690edd"
+      "releaseSha256": "c8a9c05b7ba230ef0bcc553c11d76a5719e8389e922993d66fa18e97e88d05fb"
     },
     {
       "path": "static/vendor/css/fonts.css",
@@ -2416,8 +2424,8 @@
     },
     {
       "path": "static/zimage.html",
-      "sourceSha256": "c14f9ff9e321050c698710a84c953cfa46ce5cc353187a5d4082aa07226f552d",
-      "releaseSha256": "c14f9ff9e321050c698710a84c953cfa46ce5cc353187a5d4082aa07226f552d"
+      "sourceSha256": "f946dd1db9cd78e34ab9e9869aab3841eafa59dcdc012bdcd6b335009a1c7991",
+      "releaseSha256": "f946dd1db9cd78e34ab9e9869aab3841eafa59dcdc012bdcd6b335009a1c7991"
     },
     {
       "path": "storage_migration.py",

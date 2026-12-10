@@ -40,6 +40,14 @@
         }
         if (status === 'jimeng_pending') return { state: 'jimeng_pending' };
         if (status === 'cancelled' || status === 'canceled') return { state: 'cancelled', message: (task && task.error) || '生图已取消' };
+        if (status === 'unknown') {
+            return {
+                state: 'failed',
+                outcome: 'UNKNOWN',
+                message: task.error || '生图结果未知。平台可能已处理并扣费，请先在平台后台核对。',
+                recoverId: task.upstream_task_id || ''
+            };
+        }
         if (status === 'failed' || status === 'error') {
             return {
                 state: 'failed',

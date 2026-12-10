@@ -458,10 +458,11 @@ class CanvasAgentAdapter:
                     current = self.store.get(db, "actions", current["action_id"])
                     if current["status"] in TERMINAL:
                         continue
-                    if status in {"failed", "error", "cancelled"}:
+                    if status in {"failed", "error", "cancelled", "unknown"}:
                         error = str(remote.get("error") or remote.get("message") or "生成失败")
                         status_code = int(remote.get("status_code") or 500)
-                        unknown = (remote.get("recoverable") or remote.get("recovery_id")
+                        unknown = remote.get("submission_outcome") != "NOT_SUBMITTED" and (
+                                   status == "unknown" or remote.get("recoverable") or remote.get("recovery_id")
                                    or remote.get("upstream_task_id") and not remote.get("result")
                                    or current["paid"] and (status_code >= 500 or status_code == 408)
                                    or re.search(r"未知|不明|可能.*计费|重启|中断|确认.*扣费|submission.*unknown", error, re.I))

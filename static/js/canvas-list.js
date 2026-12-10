@@ -794,11 +794,9 @@ function openSharedCanvasFromDesktop(url){
             const onMessage = event => {
                 if(event.origin !== location.origin || event.source !== window.parent) return;
                 if(event.data?.type !== 'canvas-share-open-result' || event.data.requestId !== requestId) return;
-                const result = event.data.result || {};
-                if(result.ok) finish(resolve, result);
-                else finish(reject, new Error(result.message || L('无法打开协同画布','Could not open shared canvas')));
+                finish(resolve, event.data.result || {});
             };
-            const timer = window.setTimeout(() => finish(reject, new Error(L('桌面端没有响应，请重启小美画布后重试','The desktop app did not respond. Restart Xiaomei Canvas and try again'))), 8000);
+            const timer = window.setTimeout(() => finish(reject, new Error(L('桌面端没有响应，请重启小美画布后重试','The desktop app did not respond. Restart Xiaomei Canvas and try again'))), 18000);
             window.addEventListener('message', onMessage);
             try {
                 window.parent.postMessage({type:'canvas-share-open', url, requestId}, location.origin);
@@ -816,7 +814,7 @@ async function submitJoinCanvasDialog(dialog){
     const input = dialog?.querySelector('[data-join-share-url]');
     const button = dialog?.querySelector('[data-open-shared-canvas]');
     const status = dialog?.querySelector('[data-join-status]');
-    if(!input || !button) return;
+    if(!input || !button || button.disabled) return;
     const show = (text, tone='') => {
         if(!status) return;
         status.textContent = text || '';
@@ -829,7 +827,15 @@ async function submitJoinCanvasDialog(dialog){
     show(L('正在打开协同画布…','Opening shared canvas…'));
     try {
         const result = await openSharedCanvasFromDesktop(url);
-        if(!result?.ok) throw new Error(result?.message || L('无法打开协同画布','Could not open shared canvas'));
+        if(!result?.ok){
+            if(result?.code === 'link-invalid'){
+                throw new Error(L('分享链接无效、已过期或已停止。请让分享者重新发送链接。','This invitation is invalid, expired, or revoked. Ask the host for a new link.'));
+            }
+            if(result?.code === 'host-unreachable'){
+                throw new Error(L('无法打开协同画布。请确认分享者的软件正在运行。局域网链接需在同一局域网内打开。','Could not open the shared canvas. Check that the host app is running. LAN invitations require both devices to be on the same local network.'));
+            }
+            throw new Error(result?.message || L('无法打开协同画布','Could not open shared canvas'));
+        }
         closeJoinCanvasDialog();
         setStatus(result.mode === 'browser' ? L('已在新窗口打开协同画布','Shared canvas opened in a new window') : L('协同画布已打开；分享者需保持软件运行','Shared canvas opened. The host app must stay running'));
     } catch(error){

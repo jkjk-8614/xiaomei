@@ -141,6 +141,14 @@ class ImageBackgroundTransportTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(str(requests[0].url), edit_url)
                             self.assertIn(f'name="model"\r\n\r\n{model}'.encode(), requests[0].content)
                             self.assertEqual(task['provider_id'], provider_id)
+                            if provider_id == 'api-6789':
+                                self.assertEqual(task['status'], 'unknown')
+                                self.assertEqual(task['submission_outcome'], 'UNKNOWN')
+                                self.assertFalse(task['upstream_terminal_error'])
+                                self.assertEqual(task['upstream_request_id'], 'upstream-edit-fixture')
+                                self.assertIn(f'HTTP {status}', task['error'])
+                                self.assertIn('可能已处理并扣费', task['error'])
+                                continue
                             self.assertEqual(task['status'], 'failed')
                             self.assertTrue(task['upstream_terminal_error'])
                             error = task['error']
@@ -149,8 +157,7 @@ class ImageBackgroundTransportTests(unittest.IsolatedAsyncioTestCase):
                             self.assertIn('请求编号：upstream-edit-fixture', error)
                             self.assertIn('请先到该平台后台核对请求状态和扣费记录', error)
                             self.assertEqual(error.count('扣费记录'), 1)
-                            if provider_id != 'api-6789':
-                                self.assertNotIn('6789API', error)
+                            self.assertNotIn('6789API', error)
 
     async def test_edit_does_not_retry_transient_bad_response_status(self):
         image = io.BytesIO()

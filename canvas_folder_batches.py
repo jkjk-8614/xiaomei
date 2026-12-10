@@ -473,7 +473,7 @@ class FolderBatchService:
                 item.update(status="waiting_upstream", error="上游仍在排队，尚未重新提交。可继续查询已有任务。")
                 self.save(batch)
                 return
-            if status in {"failed", "cancelled", "canceled"}:
+            if status in {"unknown", "failed", "cancelled", "canceled"}:
                 item.update(status="failed", error=str(task.get("error") or "图片任务失败，请查看错误后重试。"),
                             recovery_id=task.get("recovery_id", ""), upstream_task_id=task.get("upstream_task_id", ""))
                 self.save(batch)

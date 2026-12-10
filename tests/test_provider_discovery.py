@@ -208,6 +208,30 @@ class ProviderDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((result["protocol"], result["status_code"]), ("apimart", 400))
         self.assertEqual(len(self.requests), 1)
 
+    async def test_apimart_address_verifies_saved_key_with_bearer_auth(self):
+        base = "https://api.apimart.ai/v1"
+        error = {"error": {"type": "apimart_error", "message": "invalid API key (request id: fixture-123)"}}
+
+        def gateway(request):
+            self.assertEqual((request.method, request.url.path), ("GET", "/v1/models"))
+            self.assertEqual(request.headers["Authorization"], "Bearer saved-fixture")
+            self.assertNotIn("x-goog-api-key", request.headers)
+            return httpx.Response(401, json=error)
+
+        self.upstream(gateway)
+        with patch.object(main, "provider_env_key_value", return_value="saved-fixture") as saved_key:
+            result = (await self.send(
+                _CONNECTION, base_url=base, protocol="gemini", provider_id="apimart-ai", api_key="",
+            )).raise_for_status().json()
+        saved_key.assert_called_once_with("apimart-ai")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], 401)
+        self.assertIn("fixture-123", result["message"])
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(main.normalize_provider({
+            "id": "apimart-ai", "base_url": base, "protocol": "gemini",
+        })["protocol"], "apimart")
+
     async def test_redirects_and_login_pages_return_usable_errors(self):
         def gateway(request):
             if request.url.host == "redirect.example":

@@ -453,8 +453,10 @@ class LayerService:
         while True:
             self.checkpoint(job, "等待：" + layer["name"])
             task = await self.host.get_canvas_image_task(layer["task_id"])
-            if task["status"] in ("failed", "cancelled", "interrupted", "jimeng_pending"):
+            if task["status"] in ("unknown", "failed", "cancelled", "interrupted", "jimeng_pending"):
                 task = await self.recover_result(job, layer, task)
+            if task["status"] == "unknown":
+                raise InterruptedError(task.get("error") or "生图结果未知，平台可能已处理并扣费。请先在平台后台核对。")
             if task["status"] == "succeeded":
                 images = (task.get("result") or {}).get("images") or []
                 if not images:

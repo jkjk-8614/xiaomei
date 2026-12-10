@@ -62,6 +62,23 @@ def _failure_chain(error):
         error = error.__cause__ or error.__context__
 
 
+def safe_exception_details(error, known_messages, reason_pattern):
+    chain = list(_failure_chain(error))
+    messages, seen = [], set()
+    while error is not None and id(error) not in seen and len(seen) < 6:
+        seen.add(id(error))
+        text = str(error)
+        ssl_message = error.args[-1] if isinstance(error, ssl.SSLError) and error.args else None
+        reason = reason_pattern.search(ssl_message if isinstance(ssl_message, str) else text)
+        if reason and reason[0] not in messages:
+            messages.append(reason[0])
+        for message in known_messages:
+            if message.lower() in text.lower() and message not in messages:
+                messages.append(message)
+        error = error.__cause__ or error.__context__
+    return chain, messages
+
+
 def log_net_error(context, exc, url=""):
     try:
         try:
@@ -176,13 +193,19 @@ def image_status(provider_id):
             stage: checks[stage].copy() for stage in IMAGE_CHECKS
             if stage in checks and now - checks[stage]["checked_at"] < RECENT_SECONDS
         }
+        probe = checks.get("provider_probe")
+        if probe and now - probe["checked_at"] < RECENT_SECONDS:
+            if "provider" in rows:
+                rows["provider"]["probe"] = probe.copy()
+            else:
+                rows["provider"] = probe.copy()
         incident = checks.get("incident")
         if incident and now - incident["checked_at"] < RECENT_SECONDS:
             rows[incident["stage"]] = incident.copy()
         return {"checks": rows, "sample_url": checks.get("sample_url", "") if rows.get("save", {}).get("status") == "ok" else ""}
 
 
-async def compare_proxy_routes(address):
+async def compare_proxy_routes(address, configured_options=None):
     """Compare HTTPS reachability with one certificate policy and no credentials."""
     started = time.monotonic()
     try:
@@ -191,18 +214,23 @@ async def compare_proxy_routes(address):
         result = check_result("error", "tls", url=address, started=started)
         return {"configured": result, "no_proxy": result}
 
-    async def request(trust_env):
-        async with httpx.AsyncClient(verify=verify, trust_env=trust_env, timeout=6) as client:
+    async def request(options):
+        async with httpx.AsyncClient(**options, timeout=6) as client:
+            route = "proxy" if options.get("proxy") else request_proxy(client, address)
             async with client.stream("GET", address) as response:
-                return response.status_code
+                return response.status_code, route, response.http_version
 
-    async def reach(trust_env):
+    async def reach(options):
         try:
-            status = await asyncio.wait_for(request(trust_env), timeout=8)
+            status, route, version = await asyncio.wait_for(request(options), timeout=8)
             state = "error" if status in {407, 502, 503, 504} else "ok"
-            return check_result(state, f"http_{status}", url=address, started=started)
+            return {**check_result(state, f"http_{status}", url=address, started=started),
+                    "proxy_route": route, "http_version": version}
         except (httpx.HTTPError, OSError, asyncio.TimeoutError, ValueError) as exc:
             return check_result("error", error_code(exc), url=address, started=started)
 
-    configured, no_proxy = await asyncio.gather(reach(True), reach(False))
+    configured, no_proxy = await asyncio.gather(
+        reach(configured_options or {"verify": verify, "trust_env": True}),
+        reach({"verify": verify, "trust_env": False}),
+    )
     return {"configured": configured, "no_proxy": no_proxy}

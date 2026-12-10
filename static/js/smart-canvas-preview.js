@@ -427,6 +427,24 @@
             applyPose();
         }
 
+        function zoomBy(factor) {
+            if (!Number.isFinite(factor) || factor <= 0) return;
+            if (panorama.enabled()) {
+                panorama.zoom(factor > 1 ? -120 : 120);
+                return;
+            }
+            const bounds = stage.getBoundingClientRect();
+            const cx = bounds.left + bounds.width / 2;
+            const cy = bounds.top + bounds.height / 2;
+            const frameBounds = frame.getBoundingClientRect();
+            const origin = {
+                left: frameBounds.left + frameBounds.width / 2 - pose.x,
+                top: frameBounds.top + frameBounds.height / 2 - pose.y
+            };
+            root.XiaomeiViewportKernel.zoomAboutClient(pose, origin, cx, cy, Math.max(0.15, Math.min(6, pose.scale * factor)));
+            applyPose();
+        }
+
         function divider(clientX) {
             const bounds = frame.getBoundingClientRect();
             const fraction = (clientX - bounds.left) / Math.max(1, bounds.width);
@@ -633,7 +651,7 @@
 
         return {
             begin, stop, suspend, render, paintMeta, updateNavigation, navigate, openSequence, compareNode,
-            toggleCompare, togglePanorama, resetView, wheel, syncFrame, openLog, closeLog,
+            toggleCompare, togglePanorama, resetView, wheel, zoomBy, syncFrame, openLog, closeLog,
             location: () => session || { nodeId: '', index: 0 },
             zoom: () => panorama.enabled() ? panorama.scale() : pose.scale,
             comparingNode: () => Boolean(comparisonNodeId),

@@ -379,7 +379,7 @@
             const elapsed=Math.max(0,Math.round((Date.now()-task.startedAt)/1000));
             let media='';
             if(task.status==='success' && task.url) media=`<img src="${attr(task.url)}" alt="生成结果">`;
-            else if(task.status==='failed'||task.status==='cancelled') media=`<div><div class="failed-mark"><i data-lucide="circle-x"></i></div><div class="progress-label">${task.status==='cancelled'?'已取消':'生成失败'}</div></div>`;
+            else if(['failed','cancelled','unknown'].includes(task.status)) media=`<div><div class="failed-mark"><i data-lucide="circle-x"></i></div><div class="progress-label">${task.status==='unknown'?'结果未知':task.status==='cancelled'?'已取消':'生成失败'}</div></div>`;
             else {const status=taskStatusDisplay(task,elapsed); media=`<div><div class="progress-ring ${status.phase}"><span>${status.value}</span></div><div class="progress-label">${status.label}</div></div>`;}
             const refs=(task.refs||[]).map((ref,refIndex)=>`<span class="task-ref" title="图${refIndex+1}：${attr(ref.name||'引用图')}"><img src="${attr(ref.url)}" alt="引用图 ${refIndex+1}" loading="lazy"><b>${refIndex+1}</b></span>`).join('');
             const retryLabel = task.recoveryId ? '重试取图' : '重新生图';
@@ -765,7 +765,7 @@
             const partial = data?.partial_failures?.find(item => item.recovery_id);
             if(partial){ task.recoveryId = partial.recovery_id; task.error = partial.error; }
          }catch(error){
-             if(task.status!=='cancelled')task.status='failed';
+             if(task.status!=='cancelled')task.status=error.submissionOutcome==='UNKNOWN'?'unknown':'failed';
              task.upstreamStatus=task.status;
              task.error=String(error.message||error).slice(0,500);
              task.recoveryId ||= task.error.match(/恢复编号\s*[：:]\s*(img-[A-Za-z0-9-]+)/i)?.[1] || '';

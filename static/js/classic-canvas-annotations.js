@@ -110,6 +110,7 @@
         let selected = '';
         let nextNumber = 1;
         let tool = 'free';
+        let maskTool = 'free';
         let past = [];
         let future = [];
         let drawing;
@@ -128,11 +129,33 @@
 
         function updateButtons() {
             for (const [buttons, enabled] of [[host.undo, past.length], [host.redo, future.length]]) {
-                for (const button of buttons) {
+                for (const button of buttons || []) {
+                    if (!button) continue;
                     button.disabled = !enabled;
-                    button.style.opacity = enabled ? '1' : '.42';
+                    button.style.opacity = enabled ? '' : '.42';
                 }
             }
+            const clearable = hasMarks(host.mode());
+            for (const button of host.clear || []) {
+                if (!button) continue;
+                button.disabled = !clearable;
+            }
+            for (const button of host.maskTools || []) {
+                if (!button) continue;
+                const checked = button.dataset.maskTool === maskTool;
+                button.classList.toggle('active', checked);
+                button.setAttribute('aria-pressed', String(checked));
+            }
+            host.stateChanged?.({
+                hasMarks: clearable,
+                strokeCount: marks.length + (host.mode() === 'brush' ? captions.length : 0),
+                canUndo: past.length > 0,
+                canRedo: future.length > 0,
+                tool,
+                maskTool,
+                nextNumber,
+                hasSelectedText: Boolean(activeText() && !editor && chosen())
+            });
         }
 
         function record() {
@@ -173,7 +196,7 @@
             const mask = isMask(host.mode());
             for (const mark of marks) renderMark(ctx, mark, mask);
             if (pending) renderMark(ctx, pending, mask);
-            if (mask && marks.length) {
+            if (mask && (marks.length || pending)) {
                 ctx.save();
                 ctx.globalCompositeOperation = 'destination-in';
                 ctx.fillStyle = 'rgba(0,0,0,' + maskAlpha + ')';
@@ -199,15 +222,21 @@
             if (item && activeText() && !editor) {
                 const box = bounds(ctx, item);
                 ctx.save();
-                ctx.setLineDash([7, 5]);
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = 'rgba(255,255,255,.92)';
+                ctx.strokeRect(box.x, box.y, box.w, box.h);
+                ctx.setLineDash([6, 4]);
                 ctx.lineWidth = 1.5;
-                ctx.strokeStyle = 'rgba(15,23,42,.72)';
+                ctx.strokeStyle = 'rgba(15,23,42,.86)';
                 ctx.strokeRect(box.x, box.y, box.w, box.h);
                 ctx.setLineDash([]);
                 ctx.beginPath();
                 ctx.arc(box.x + box.w - box.inset, box.y + box.inset, 3.5, 0, Math.PI * 2);
                 ctx.fillStyle = 'rgba(15,23,42,.92)';
                 ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,.92)';
+                ctx.lineWidth = 1.25;
+                ctx.stroke();
                 ctx.restore();
             }
         }
@@ -231,8 +260,12 @@
             frame.classList.toggle('text-mode', activeText());
             for (const button of host.tools) {
                 const checked = button.dataset.brushTool === tool;
-                button.classList.toggle('primary', checked);
-                button.classList.toggle('secondary', !checked);
+                if (button.classList.contains('edit-seg-btn')) {
+                    button.classList.toggle('active', checked);
+                } else {
+                    button.classList.toggle('primary', checked);
+                    button.classList.toggle('secondary', !checked);
+                }
                 button.setAttribute('aria-pressed', String(checked));
             }
             updateButtons();
@@ -247,6 +280,15 @@
                 styling = false;
             }
             refreshTools();
+        }
+
+        function setMaskTool(next) {
+            const resolved = next === 'eraser' ? 'eraser' : 'free';
+            if (resolved !== maskTool) {
+                finishStroke();
+                maskTool = resolved;
+            }
+            updateButtons();
         }
 
         function resize() {
@@ -267,8 +309,24 @@
             else placeEditor();
         }
 
+        function hasVisibleDrawPixels() {
+            if (!draw.width || !draw.height) return false;
+            try {
+                const data = draw.getContext('2d').getImageData(0, 0, draw.width, draw.height).data;
+                for (let index = 3; index < data.length; index += 4) {
+                    if (data[index] > 8) return true;
+                }
+                return false;
+            } catch (_) {
+                return marks.length > 0;
+            }
+        }
+
         function hasMarks(mode = host.mode()) {
-            return marks.length > 0 || (mode === 'brush' && captions.length > 0);
+            if (mode === 'brush' && captions.length > 0) return true;
+            if (!marks.length) return false;
+            if (isMask(mode) && marks.some(item => item.kind === 'eraser')) return hasVisibleDrawPixels();
+            return true;
         }
 
         function clearAll(silent = false) {
@@ -293,6 +351,7 @@
             clearAll(true);
             root.cancelAnimationFrame(scheduled);
             scheduled = 0;
+            maskTool = 'free';
             past = [];
             future = [];
             if (release) for (const layer of [draw, preview, text]) { layer.width = 1; layer.height = 1; }
@@ -310,7 +369,7 @@
 
         function beginStroke(event) {
             const mode = host.mode();
-            if (!host.ready()) return;
+            if (!host.ready() || host.panning?.()) return;
             if (mode === 'grid') { host.grid.start(event, position(event, draw)); return; }
             if ((mode !== 'brush' && !isMask(mode)) || activeText() || event.button !== 0 || drawing) return;
             stopPointer(event);
@@ -323,13 +382,38 @@
                 marks.push({ kind: 'label', marker: true, text: n <= 20 ? String.fromCharCode(0x245f + n) : String(n),
                     x: first.x, y: first.y, size: Math.max(18, size * 2.2), color });
                 renderInk();
+                updateButtons();
                 return;
             }
             draw.setPointerCapture(event.pointerId);
             drawing = {
-                id: event.pointerId, mark: { kind: isMask(mode) ? 'free' : tool, mask: isMask(mode), size, color, points: [first] },
+                id: event.pointerId,
+                mark: { kind: isMask(mode) ? (maskTool === 'eraser' ? 'eraser' : 'free') : tool, mask: isMask(mode), size, color, points: [first] },
             };
             showPreview();
+        }
+
+        function constrainShapePoint(kind, first, point, shiftKey) {
+            if (!shiftKey || !first) return point;
+            const dx = point.x - first.x;
+            const dy = point.y - first.y;
+            if (kind === 'rect' || kind === 'ellipse') {
+                const side = Math.max(Math.abs(dx), Math.abs(dy));
+                return {
+                    x: first.x + (dx < 0 ? -side : side),
+                    y: first.y + (dy < 0 ? -side : side),
+                };
+            }
+            if (kind === 'arrow') {
+                const dist = Math.hypot(dx, dy);
+                if (dist < 1) return point;
+                const snap = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+                return {
+                    x: first.x + Math.cos(snap) * dist,
+                    y: first.y + Math.sin(snap) * dist,
+                };
+            }
+            return point;
         }
 
         function moveStroke(event) {
@@ -343,7 +427,7 @@
                 if (samples?.length) for (const sample of samples) mark.points.push(position(sample, draw));
                 else mark.points.push(point);
             }
-            else mark.points.splice(1, 1, point);
+            else mark.points.splice(1, 1, constrainShapePoint(mark.kind, mark.points[0], point, event.shiftKey));
             requestPreview();
         }
 
@@ -358,6 +442,7 @@
             }
             renderInk();
             showPreview();
+            updateButtons();
         }
 
         function hit(point) {
@@ -409,6 +494,20 @@
             }
             renderText();
             showPreview();
+            updateButtons();
+        }
+
+        function deleteSelectedText() {
+            const item = activeText() && !editor && chosen();
+            if (!item) return false;
+            record();
+            captions = captions.filter(candidate => candidate !== item);
+            selected = '';
+            styling = false;
+            renderText();
+            showPreview();
+            updateButtons();
+            return true;
         }
 
         function editInline(event) {
@@ -452,7 +551,7 @@
         }
 
         function beginText(event) {
-            if (!activeText() || !host.ready() || event.button !== 0 || dragging) return;
+            if (!activeText() || !host.ready() || host.panning?.() || event.button !== 0 || dragging) return;
             stopPointer(event);
             finishInline(true);
             styling = false;
@@ -472,6 +571,7 @@
             }
             renderText();
             showPreview();
+            updateButtons();
         }
 
         function moveText(event) {
@@ -510,6 +610,7 @@
             Object.assign(item, { size, color });
             renderText();
             showPreview();
+            updateButtons();
         }
 
         draw.addEventListener('pointerdown', beginStroke);
@@ -528,7 +629,15 @@
         }
         updateButtons();
 
-        return { undo, redo, clear: clearAll, reset, setTool, refreshTools, resize, finishInline, finishStroke, hasMarks };
+        return {
+            undo, redo, clear: clearAll, reset, setTool, setMaskTool, refreshTools, resize, finishInline, finishStroke, hasMarks,
+            deleteSelectedText,
+            tool: () => tool,
+            maskTool: () => maskTool,
+            nextNumber: () => nextNumber,
+            isEditingInline: () => Boolean(editor),
+            strokeCount: () => marks.length + (host.mode() === 'brush' ? captions.length : 0)
+        };
     }
 
     root.XiaomeiClassicAnnotations = { create };

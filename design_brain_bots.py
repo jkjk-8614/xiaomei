@@ -72,7 +72,7 @@ REFERENCE_CANDIDATE_MAX = 24
 REFERENCE_SELECT_MAX = 4
 CANVAS_TASK_POLL_INTERVAL = 2.0
 CANVAS_TASK_TIMEOUT_SECONDS = 15 * 60
-CANVAS_TASK_TERMINAL = {"succeeded", "failed", "error", "cancelled", "completed", "success", "done"}
+CANVAS_TASK_TERMINAL = {"succeeded", "unknown", "failed", "error", "cancelled", "completed", "success", "done"}
 
 PURPOSE_BY_TASK_TYPE = {
     "main_image": "主图",

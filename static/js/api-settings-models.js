@@ -40,7 +40,7 @@
             if (row.label && row.label !== row.id) labels.push([row.id, row.label]);
             if (row.kind === 'video' || (row.kind === 'image' && fixedImageProtocol)) continue;
             const id = row.id.toLowerCase();
-            if (id.startsWith('nano-banana') || (id.startsWith('gemini-') && id.includes('image'))) {
+            if (id.startsWith('nano-banana') || id.startsWith('gemini-nano-banana') || (id.startsWith('gemini-') && id.includes('image'))) {
                 protocols.push([row.id, requiresOpenAi ? 'openai' : 'gemini']);
             } else if (Object.hasOwn(previous, row.id) && ['openai', 'gemini'].includes(previous[row.id])) {
                 protocols.push([row.id, previous[row.id]]);

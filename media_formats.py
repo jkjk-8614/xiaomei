@@ -119,12 +119,12 @@ def rgb_on_white(image):
     return output
 
 
-def _png(source):
+def _png(source, *, optimize=True):
     source.load()
     profile = source.info.get("icc_profile")
     with ImageOps.exif_transpose(source) as oriented, BytesIO() as buffer:
         with oriented.convert("RGBA" if has_alpha(oriented) else "RGB") as output:
-            output.save(buffer, "PNG", optimize=True, icc_profile=profile)
+            output.save(buffer, "PNG", optimize=optimize, icc_profile=profile)
         return buffer.getvalue()
 
 
@@ -140,7 +140,7 @@ def image_snapshot(content, fallback_extension, *, require_decodable):
             if source.format == "GIF" and source.is_animated:
                 source.load()
                 return ".gif", payload
-            return ".png", _png(source)
+            return ".png", _png(source, optimize=False)
     except Exception as exc:
         if require_decodable:
             raise ValueError("上游返回的文件无法读取为图片") from exc

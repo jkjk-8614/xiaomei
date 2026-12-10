@@ -504,7 +504,7 @@ class DesignToolbox:
             except Exception:
                 continue
             status = str(task.get("status") or "")
-            if status in {"succeeded", "completed", "success", "done", "failed", "error", "cancelled"}:
+            if status in {"succeeded", "completed", "success", "done", "unknown", "failed", "error", "cancelled"}:
                 return self._trim_image_task(task, task_id)
         return {"task_id": task_id, "status": "running",
                 "note": f"超过 {seconds} 秒仍在生成，后台会继续跟进；也可以用 brain.generate.status 再查"}
@@ -533,11 +533,12 @@ class DesignToolbox:
                 continue
             status = str(remote.get("status") or "")
             if status not in {"succeeded", "completed", "success", "done",
-                              "failed", "error", "cancelled"}:
+                              "unknown", "failed", "error", "cancelled"}:
                 continue
             result = self._trim_image_task(remote, task_id)
             outputs = result.get("outputs") or []
             text = ("生图任务已停止" if status == "cancelled" else
+                    (result.get("error") or "生图结果未知，请先到平台后台核对。") if status == "unknown" else
                     f"生成完成，共 {len(outputs)} 张" if outputs else
                     f"生成失败：{result.get('error') or '未知原因'}")
             try:

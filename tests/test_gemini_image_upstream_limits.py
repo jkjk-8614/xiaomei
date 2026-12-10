@@ -115,15 +115,15 @@ class GeminiImageUpstreamLimitTests(unittest.TestCase):
     def test_without_event_loop_the_limiter_is_a_no_op(self):
         self.assertIsNone(self.ns["gemini_image_semaphore"]("api-6789", "nano-banana-2.1"))
 
-    def test_disconnect_is_reported_as_an_upstream_side_problem(self):
+    def test_disconnect_reports_an_unconfirmed_outcome_without_attribution(self):
         detail = self.ns["friendly_image_network_error_detail"](
             httpx.RemoteProtocolError("Server disconnected without sending a response."),
             "6789API",
             "nano-banana-2.1",
         )
         self.assertIn("6789API", detail)
-        self.assertIn("并发", detail)
-        self.assertIn("CANVAS_IMAGE_TASK_CONCURRENCY=1", detail)
+        self.assertIn("可能已处理并扣费", detail)
+        self.assertNotIn("并发", detail)
         self.assertNotIn("Server disconnected", detail)
 
     def test_timeout_and_connect_error_get_their_own_hints(self):

@@ -3009,7 +3009,7 @@ function validSharedCanvasUrl(value) {
   }
 }
 
-function openSharedCanvasWindow(rawUrl, sender) {
+async function openSharedCanvasWindow(rawUrl, sender) {
   if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, message: '小美画布主窗口尚未准备好' };
   if (sender && BrowserWindow.fromWebContents(sender) !== mainWindow) return { ok: false, message: '只能从小美画布主窗口打开协同链接' };
   const parsed = validSharedCanvasUrl(rawUrl);
@@ -3021,6 +3021,9 @@ function openSharedCanvasWindow(rawUrl, sender) {
       continue;
     }
     if (record.url === url) {
+      const result = await record.ready;
+      if (!result.ok) return result;
+      if (window.isDestroyed()) return { ok: false, code: 'host-unreachable' };
       if (window.isMinimized()) window.restore();
       window.show();
       window.focus();
@@ -3050,39 +3053,52 @@ function openSharedCanvasWindow(rawUrl, sender) {
     },
   });
   sharedWindow.setMenuBarVisibility(false);
-  const record = { url, origin: parsed.origin };
-  sharedCanvasWindows.set(sharedWindow, record);
-  let showTimer = setTimeout(() => {
-    if (sharedWindow.isDestroyed()) return;
-    sharedWindow.show();
-    sharedWindow.focus();
-  }, 2500);
-  const revealSharedWindow = () => {
-    clearTimeout(showTimer);
-    showTimer = null;
-    if (sharedWindow.isDestroyed()) return;
-    sharedWindow.show();
-    sharedWindow.focus();
-  };
   sharedWindow.on('closed', () => {
-    if (showTimer) clearTimeout(showTimer);
     sharedCanvasWindows.delete(sharedWindow);
   });
-  sharedWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  sharedWindow.webContents.on('will-navigate', (event, nextUrl) => {
+  const contents = sharedWindow.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const keepOnShareOrigin = (event, nextUrl) => {
+    if (event.isMainFrame === false) return;
     try {
-      // The invite endpoint redirects to the host's static canvas page. Keep
-      // every later navigation on that same host and block external pages.
-      if (new URL(nextUrl).origin !== record.origin) event.preventDefault();
+      if (new URL(event.url || nextUrl).origin !== parsed.origin) event.preventDefault();
     } catch {
       event.preventDefault();
     }
+  };
+  contents.on('will-navigate', keepOnShareOrigin);
+  contents.on('will-redirect', keepOnShareOrigin);
+
+  const ready = new Promise(resolve => {
+    let status = 0;
+    let canvasPage = false;
+    const onNavigate = (_event, pageUrl, statusCode) => {
+      status = statusCode;
+      const page = new URL(pageUrl);
+      canvasPage = page.origin === parsed.origin && /^\/static\/(?:smart-canvas|canvas)\.html$/i.test(page.pathname)
+        && page.searchParams.get('shared') === '1';
+    };
+    const failure = () => ({ ok: false, code: [401, 403, 404, 410].includes(status) ? 'link-invalid' : 'host-unreachable' });
+    const finish = result => {
+      clearTimeout(timer);
+      if (!contents.isDestroyed()) contents.removeListener('did-navigate', onNavigate);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish(failure()), 12000);
+    contents.on('did-navigate', onNavigate);
+    sharedWindow.loadURL(url).then(
+      () => finish(canvasPage && status >= 200 && status < 300 ? { ok: true } : failure()),
+      () => finish(failure()),
+    );
   });
-  sharedWindow.once('ready-to-show', () => {
-    revealSharedWindow();
-  });
-  sharedWindow.webContents.once('did-fail-load', revealSharedWindow);
-  sharedWindow.loadURL(url).catch(() => {});
+  sharedCanvasWindows.set(sharedWindow, { url, ready });
+  const result = await ready;
+  if (!result.ok || sharedWindow.isDestroyed()) {
+    if (!sharedWindow.isDestroyed()) sharedWindow.destroy();
+    return result.ok ? { ok: false, code: 'host-unreachable' } : result;
+  }
+  sharedWindow.show();
+  sharedWindow.focus();
   return { ok: true, reused: false };
 }
 

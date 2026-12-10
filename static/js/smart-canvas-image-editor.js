@@ -85,12 +85,21 @@
             const width = source.naturalWidth;
             const height = source.naturalHeight;
             if (!width || !height) return;
-            const ocr = host.mode() === 'ocr';
-            const compressing = host.mode() === 'compress';
-            const paddingX = ocr ? 64 : compressing ? 48 : 36;
-            const paddingY = ocr ? 64 : compressing ? 96 : 36;
-            const maxW = (ocr || compressing) && stage.clientWidth ? Math.min(ocr ? 760 : 1300, stage.clientWidth - paddingX) : Math.min(1300, root.innerWidth - 100);
-            const maxH = (ocr || compressing) && stage.clientHeight ? Math.min(ocr ? 760 : 840, stage.clientHeight - paddingY) : Math.min(840, root.innerHeight - 200);
+            const mode = host.mode();
+            const ocr = mode === 'ocr';
+            const compressing = mode === 'compress';
+            const outpaint = mode === 'outpaint';
+            const paddingX = ocr ? 64 : compressing ? 48 : outpaint ? 64 : 44;
+            const paddingY = ocr ? 64 : compressing ? 96 : outpaint ? 64 : 44;
+            const stageW = stage.clientWidth;
+            const stageH = stage.clientHeight;
+            const hasStage = stageW > 64 && stageH > 64;
+            const maxW = hasStage
+                ? Math.min(ocr ? 760 : 1400, Math.max(120, stageW - paddingX))
+                : Math.min(1300, Math.max(120, root.innerWidth - 100));
+            const maxH = hasStage
+                ? Math.min(ocr ? 760 : 960, Math.max(120, stageH - paddingY))
+                : Math.min(840, Math.max(120, root.innerHeight - 260));
             const fit = Math.min(Math.max(1, maxW) / width, Math.max(1, maxH) / height);
             base = { w: Math.max(1, Math.round(width * fit)), h: Math.max(1, Math.round(height * fit)) };
         }
@@ -109,6 +118,35 @@
             };
         }
 
+        function outpaintOutputInfo() {
+            const state = host.state();
+            if (!state || !source.naturalWidth || !source.naturalHeight) return null;
+            const display = displaySize();
+            const region = geometry.boundExpansion(state, display);
+            const rawW = Math.max(1, Math.round(region.w * source.naturalWidth / display.w));
+            const rawH = Math.max(1, Math.round(region.h * source.naturalHeight / display.h));
+            const resolution = String(host.outpaint?.()?.resolution || 'auto').toLowerCase();
+            const target = { '1k': 1024, '2k': 2048, '4k': 3840 }[resolution] || 0;
+            const ratioScale = target > 0 ? target / Math.max(rawW, rawH) : 1;
+            const outW = Math.max(1, Math.round(rawW * ratioScale));
+            const outH = Math.max(1, Math.round(rawH * ratioScale));
+            const exceedsMax = outW * outH > 24000000 || Math.max(outW, outH) > 16384;
+            const warning = exceedsMax || (resolution === 'auto' && host.exceedsFourK(outW, outH));
+            return {
+                sourceW: source.naturalWidth,
+                sourceH: source.naturalHeight,
+                rawW,
+                rawH,
+                outW,
+                outH,
+                resolution,
+                region,
+                display,
+                warning,
+                exceedsMax
+            };
+        }
+
         function paint() {
             const state = host.state();
             if (!state) return;
@@ -123,9 +161,14 @@
             const visible = outpaint ? { ...state, x: 0, y: 0 } : state;
             position(box, visible);
             position(expansion, visible);
-            const { w, h } = outpaintSize();
-            frame.classList.toggle('outpaint-warning', outpaint && host.exceedsFourK(w, h));
-            if (outpaint) get('outpaintResolution').textContent = w + ' x ' + h;
+            const info = outpaint ? outpaintOutputInfo() : null;
+            const { w, h } = info ? { w: info.outW, h: info.outH } : outpaintSize();
+            frame.classList.toggle('outpaint-warning', Boolean(outpaint && info?.warning));
+            if (outpaint) {
+                const resEl = get('outpaintResolution');
+                if (resEl) resEl.textContent = w + ' x ' + h;
+                host.outpaintChanged?.(info);
+            }
         }
 
         function overflow() {
@@ -462,7 +505,7 @@
         compressZoomResetBtn?.addEventListener('click', () => resetZoom());
         compressZoomFitBtn?.addEventListener('click', () => resetZoom());
         root.addEventListener('resize', () => {
-            if (host.mode() === 'compress' && ready() && Math.abs(scale - 1) < 0.001) {
+            if (host.visible() && host.mode() !== 'preview' && ready() && Math.abs(scale - 1) < 0.001) {
                 refit(true);
                 applyZoom();
             }
@@ -514,7 +557,33 @@
             stage.scrollTop = Math.max(0, nextTop);
         }
 
+        function fitOutpaintView() {
+            if (!ready() || !expanding()) return;
+            const state = host.state();
+            if (!state || state.w < 2 || state.h < 2) return;
+            const stageW = stage.clientWidth;
+            const stageH = stage.clientHeight;
+            if (stageW <= 120 || stageH <= 120) return;
+            const availW = Math.max(140, stageW - 96);
+            const availH = Math.max(140, stageH - 116);
+            const fitFactor = Math.min((availW * 0.88) / state.w, (availH * 0.88) / state.h);
+            const nextScale = constrain(scale * fitFactor, 0.15, 2.5);
+            const factor = nextScale / scale;
+            if (Math.abs(factor - 1) > 0.02) {
+                scale = nextScale;
+                applyZoom(factor);
+            } else {
+                overflow();
+                host.zoomChanged();
+            }
+            stage.scrollLeft = stage.scrollTop = 0;
+        }
+
         function resetZoom() {
+            if (expanding()) {
+                fitOutpaintView();
+                return;
+            }
             scale = 1;
             applyZoom();
             stage.scrollLeft = stage.scrollTop = 0;
@@ -558,13 +627,24 @@
         function fitOutpaint() {
             if (!ready()) return;
             const source = displaySize();
-            const { ratio, scale } = host.outpaint();
-            const w = source.w * scale, h = source.h * scale;
+            const { ratio, scale: outpaintScale } = host.outpaint();
+            const w = source.w * outpaintScale, h = source.h * outpaintScale;
             const size = ratio ? { w: Math.max(w, h * ratio), h: Math.max(h, w / ratio) } : { w, h };
             const width = Math.max(source.w, Math.round(size.w));
             const height = Math.max(source.h, Math.round(size.h));
             setRegion({ w: width, h: height, x: Math.round((width - source.w) / 2), y: Math.round((height - source.h) / 2) });
+            fitOutpaintView();
             overflow();
+        }
+
+        function centerOutpaintSource() {
+            if (!ready() || !expanding()) return;
+            const state = host.state();
+            if (!state) return;
+            const bounds = displaySize();
+            const w = Math.max(bounds.w, Math.round(state.w));
+            const h = Math.max(bounds.h, Math.round(state.h));
+            setRegion({ w, h, x: Math.round((w - bounds.w) / 2), y: Math.round((h - bounds.h) / 2) });
         }
 
         for (const button of ratioButtons) {
@@ -592,7 +672,8 @@
         function finish(id = gesture?.id) {
             if (!gesture || gesture.id !== id) return;
             gesture = null;
-            frame.classList.remove('dragging-image');
+            frame.classList.remove('dragging-image', 'snap-x', 'snap-y');
+            stage.classList.remove('is-panning-active');
             if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id);
         }
 
@@ -601,7 +682,10 @@
             const target = event.target;
             if (!state || host.mode() === 'preview' || gesture || event.button !== 0) return;
             let action;
-            if (expanding() && (expansion.contains(target) || target === source)) {
+            if (host.panning?.()) {
+                if (target.closest('.image-edit-actions, .preview-tools-overlay, .preview-download-overlay')) return;
+                action = 'scroll';
+            } else if (expanding() && (expansion.contains(target) || target === source)) {
                 action = target.closest('[data-outpaint-handle]')?.dataset.outpaintHandle;
                 action = action ? 'outpaint-' + action : 'image';
             } else if (box.contains(target)) {
@@ -624,6 +708,7 @@
             event.stopPropagation();
             stage.setPointerCapture?.(event.pointerId);
             frame.classList.toggle('dragging-image', action === 'image');
+            stage.classList.toggle('is-panning-active', action === 'scroll');
         });
 
         stage.addEventListener('pointermove', event => {
@@ -644,7 +729,20 @@
             const next = action.startsWith('outpaint-')
                 ? root.XiaomeiOutpaintGeometry.resize(start, bounds, action.slice(9), dx, dy, gesture.alt, host.outpaint().ratio)
                 : geometry.dragBox(start, bounds, action, dx, dy, fitRatio(preset, displaySize), expanding());
+            if (expanding() && action === 'image') {
+                const centerX = (next.w - bounds.w) / 2;
+                const centerY = (next.h - bounds.h) / 2;
+                const snapX = !event.shiftKey && next.w - bounds.w > 2 && Math.abs(next.x - centerX) <= 6;
+                const snapY = !event.shiftKey && next.h - bounds.h > 2 && Math.abs(next.y - centerY) <= 6;
+                if (snapX) next.x = Math.round(centerX);
+                if (snapY) next.y = Math.round(centerY);
+                frame.classList.toggle('snap-x', snapX);
+                frame.classList.toggle('snap-y', snapY);
+            } else {
+                frame.classList.remove('snap-x', 'snap-y');
+            }
             setRegion(next);
+            if (expanding()) overflow();
         });
 
         for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
@@ -830,8 +928,9 @@
             return { canvas, placement };
         }
 
-        return { stop, loadSource, ready, apply, outpaintPixels, displaySize, outpaintSize,
-            refit, applyZoom, resetZoom, wheel, compressionControls, paint, overflow, resetCrop, fitOutpaint,
+        return { stop, loadSource, ready, apply, outpaintPixels, displaySize, outpaintSize, outpaintOutputInfo,
+            refit, applyZoom, zoomBy, resetZoom, wheel, compressionControls, paint, overflow, resetCrop, fitOutpaint,
+            fitOutpaintView, centerOutpaintSource,
             zoom: () => scale };
     }
 

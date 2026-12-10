@@ -222,6 +222,11 @@ def _gemini_images(data, depth):
             inline = _inline_image(part)
             if inline:
                 yield inline
+            file_data = part.get("fileData") or part.get("file_data")
+            if isinstance(file_data, dict) and str(_mime(file_data)).lower().startswith("image/"):
+                uri = file_data.get("fileUri") or file_data.get("file_uri")
+                if isinstance(uri, str) and uri.strip().lower().startswith(_REMOTE):
+                    yield from _from_text(uri, depth + 1, address=True)
 
 
 def _result_envelope(data):

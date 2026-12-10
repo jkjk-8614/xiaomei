@@ -124,6 +124,8 @@
                 const error = httpError(responseMessageFromBody(body, options.fallbackMessage), response.status);
                 error.path = path;
                 error.body = body.data;
+                const outcome = response.headers?.get('X-Xiaomei-Submission-Outcome');
+                if (outcome) error.submissionOutcome = outcome;
                 throw error;
             }
             if (body.data !== null) return body.data;
@@ -246,7 +248,9 @@
         const decision = global.XiaomeiDispatchKernel.pollDecision(task);
         if (decision.state === 'succeeded') return { action: 'resolve', value: task };
         if (decision.state === 'empty' || decision.state === 'failed' || decision.state === 'cancelled') {
-            return { action: 'reject', error: httpError(decision.message) };
+            const error = httpError(decision.message);
+            if (decision.outcome) error.submissionOutcome = decision.outcome;
+            return { action: 'reject', error };
         }
         return { action: 'continue' };
 
@@ -259,7 +263,7 @@
         const fetchImpl = fetchImplFrom(options);
         const intervalMs = Math.max(0, Number(options.intervalMs ?? DEFAULT_INTERVAL_MS));
         const initialDelayMs = Math.max(0, Number(options.initialDelayMs ?? intervalMs));
-        const maxAttempts = Math.max(1, Number(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS));
+        let maxAttempts = Math.max(1, Number(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS));
         const taskPath = typeof options.taskPath === 'function'
             ? options.taskPath
             : () => String(options.taskPath || DEFAULT_TASK_PATH(id));
@@ -316,6 +320,10 @@
             const decision = (await classifyTask(task, { attempt, taskId: id })) || defaultTaskDecision(task);
             if (decision?.action === 'resolve') return decision.value;
             if (decision?.action === 'reject') throw decision.error instanceof Error ? decision.error : httpError(decision.error);
+            if (task?.image_submission_request_id && intervalMs > 0) {
+                // A 6789API submission can use its HTTP budget and then receive a task ID.
+                maxAttempts = Math.max(maxAttempts, Math.ceil(8000000 / intervalMs));
+            }
             // 排队等待并发名额的任务还没有开始生成，这段时间不应消耗超时额度；
             // 服务端重启或任务被清理时会返回失败/404，轮询仍然会正常结束。
             const isQueued = typeof options.isQueuedTask === 'function'

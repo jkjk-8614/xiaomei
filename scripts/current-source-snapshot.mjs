@@ -18,6 +18,7 @@ const criticalPackagedPaths = [
   'static/js/xiaomei-dispatch-kernel.js', 'static/js/xiaomei-document-kernel.js',
   'static/js/xiaomei-history-kernel.js', 'static/js/xiaomei-node-kernel.js',
   'static/js/xiaomei-shell-kernel.js', 'static/js/xiaomei-viewport-kernel.js',
+  'image_request_transport.py', 'static/js/image-network.js', 'static/js/image-task-client.js',
   'main.py', 'runtime_paths.py', 'skill_capabilities.py', 'desktop/main.cjs', 'desktop/preload.cjs',
   'desktop/harness-mcp-entry.js', 'desktop/harness-image-video.cjs', 'canvas_error_translation.py',
   'desktop/harness-patches/manifest.json', 'desktop/harness-patches/README.md',

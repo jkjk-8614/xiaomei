@@ -410,12 +410,12 @@ def _ark_model_message(protocol):
     return reason + "请按方舟控制台中的模型名称手动填写。"
 
 
-async def load_models(base, key, protocol, image_mode, apply_recommended, *, verify=False):
+async def load_models(base, key, protocol, image_mode, apply_recommended, *, verify=False, network_options=None):
     url = models_url(base, protocol)
     label = "上游 " + _MODEL_ROOTS.get(protocol, "/v1") + "/models"
     ark_protocol = protocol == "volcengine"
     try:
-        async with httpx.AsyncClient(timeout=15 if verify else 30) as client:
+        async with httpx.AsyncClient(timeout=15 if verify else 30, **(network_options or {})) as client:
             response = await client.get(url, headers=request_headers(key, protocol))
             status = response.status_code
             problem = _transport_problem(response, label)
@@ -453,7 +453,7 @@ async def load_models(base, key, protocol, image_mode, apply_recommended, *, ver
     except httpx.HTTPError as exc:
         if ark_protocol:
             try:
-                async with httpx.AsyncClient(timeout=15) as client:
+                async with httpx.AsyncClient(timeout=15, **(network_options or {})) as client:
                     ok, probe = await _ark_protocol(client, base, key, accept_compat=True)
             except httpx.HTTPError:
                 ok = False

@@ -53,11 +53,16 @@ class GenerationReliabilityTests(unittest.TestCase):
                     task = (await client.get(f"/api/canvas-image-tasks/{task_id}")).json()
                     self.assertEqual(task["status"], "succeeded", task.get("error"))
                     self.assertEqual(len(task["result"]["images"]), 1)
+                    self.assertEqual(task["request"]["output_size"], "1840x2048")
+                    with Image.open(main.output_file_from_url(task["result"]["images"][0])) as saved:
+                        self.assertEqual(saved.size, (1840, 2048))
                     reply = await client.post("/api/online-image", json={
                         **payload, "size": "2720x3024", "resolution": "4k", "aspect_ratio": "source",
                     })
                     self.assertEqual(reply.status_code, 200, reply.text)
                     self.assertEqual(len(reply.json()["images"]), 1)
+                    with Image.open(main.output_file_from_url(reply.json()["images"][0])) as saved:
+                        self.assertEqual(saved.size, (2720, 3024))
                     reply = await client.post("/api/online-image", json={
                         **payload, "size": "2160x3840", "resolution": "4k", "aspect_ratio": "9:16",
                     })
@@ -81,6 +86,90 @@ class GenerationReliabilityTests(unittest.TestCase):
             reference = Path(root, "reference.png")
             Image.new("RGB", (790, 876), "blue").save(reference)
             asyncio.run(scenario(reference))
+
+    def test_6789_seedream_saves_requested_resolution_for_generation_and_recovery(self):
+        async def scenario(root):
+            provider = {"id": "api-6789", "name": "6789API", "base_url": "https://fixture.invalid",
+                        "protocol": "openai", "image_request_mode": "openai"}
+            upstream_task = "seedream-6789"
+            submitted = []
+            queried = []
+
+            def encoded_image(size):
+                buffer = BytesIO()
+                Image.new("RGB", size, "blue").save(buffer, "PNG")
+                return {"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}
+
+            upstream_image = encoded_image((3073, 4096))
+
+            def respond(request):
+                if request.method == "GET":
+                    queried.append(request.url.path)
+                    return httpx.Response(200, json={"status": "succeeded", "data": [upstream_image]})
+                self.assertEqual(request.url.path, "/v1/images/generations")
+                submitted.append(json.loads(request.content))
+                if len(submitted) == 1:
+                    return httpx.Response(200, json={"task_id": upstream_task, "status": "queued"})
+                image = encoded_image((80, 60)) if len(submitted) == 4 else upstream_image
+                return httpx.Response(200, json={"data": [image]})
+
+            def check_output(result, size):
+                item, = result["image_items"]
+                self.assertEqual((item["natural_w"], item["natural_h"]), size)
+                self.assertEqual(result["params"]["output_size"], f"{size[0]}x{size[1]}")
+                self.assertEqual(result["images"], [item["url"]])
+                with Image.open(main.output_file_from_url(item["url"])) as saved:
+                    self.assertEqual(saved.size, size)
+
+            client_type = httpx.AsyncClient
+            payload = {"prompt": "一只猫", "provider_id": provider["id"], "model": "seedream-5.5", "aspect_ratio": "3:4"}
+            with mock.patch.multiple(
+                main, get_api_provider=mock.Mock(return_value=provider), api_headers=mock.Mock(return_value={}),
+                OUTPUT_OUTPUT_DIR=root, CANVAS_TASKS_FILE=str(Path(root, "tasks.json")), CANVAS_TASKS={},
+                CANVAS_IMAGE_BACKGROUND_TASKS={}, HISTORY_FILE=str(Path(root, "history.json")), GLOBAL_LOOP=None,
+                save_to_history=mock.Mock(wraps=main.save_to_history), asset_registry_register_history_record=mock.Mock(),
+                unparsed_image_response_path=mock.Mock(return_value=str(Path(root, "recover.jsonl"))),
+            ), mock.patch.object(main.httpx, "AsyncClient", side_effect=lambda **options: client_type(
+                transport=httpx.MockTransport(respond), **options,
+            )):
+                async with client_type(transport=httpx.ASGITransport(app=main.app), base_url="http://127.0.0.1") as client:
+                    reply = await client.post("/api/canvas-image-tasks", json={**payload, "resolution": "1.5k"})
+                    task_id = reply.raise_for_status().json()["task_id"]
+                    await main.CANVAS_IMAGE_BACKGROUND_TASKS[task_id]
+                    task = (await client.get(f"/api/canvas-image-tasks/{task_id}")).raise_for_status().json()
+                    self.assertEqual(task["status"], "succeeded", task.get("error"))
+                    check_output(task["result"], (1344, 1792))
+
+                    reply = await client.post("/api/image-task-query", json={
+                        "provider_id": provider["id"], "task_id": upstream_task,
+                    })
+                    check_output(reply.raise_for_status().json(), (1344, 1792))
+
+                    payload["resolution"] = "2k"
+                    reply = await client.post("/api/online-image", json=payload)
+                    check_output(reply.raise_for_status().json(), (1776, 2368))
+
+                    with mock.patch.object(main, "save_ai_image_to_output", side_effect=main.ImageResultDownloadError()):
+                        reply = await client.post("/api/online-image", json=payload)
+                    self.assertEqual(reply.status_code, 502)
+                    recovery_id = json.loads(Path(root, "recover.jsonl").read_text(encoding="utf-8"))["id"]
+                    recovery_url = f"/api/image-result-recovery/{recovery_id}"
+                    reply = await client.post(recovery_url)
+                    recovered = reply.raise_for_status().json()
+                    check_output(recovered, (1776, 2368))
+                    reply = await client.post(recovery_url)
+                    self.assertEqual(reply.raise_for_status().json(), recovered)
+
+                    reply = await client.post("/api/online-image", json=payload)
+                    self.assertEqual(reply.status_code, 502)
+                    self.assertIn("6789API 返回 80 × 60", reply.json()["detail"])
+                    self.assertEqual(main.save_to_history.call_count, 4)
+
+            self.assertEqual([body["size"] for body in submitted], ["1344x1792", "1776x2368", "1776x2368", "1776x2368"])
+            self.assertEqual(queried, [f"/v1/images/tasks/{upstream_task}"] * 2)
+
+        with tempfile.TemporaryDirectory() as root:
+            asyncio.run(scenario(root))
 
     def test_gpt_replica_sends_aligned_size_and_saves_exact_output_pixels(self):
         async def scenario(root):
@@ -131,6 +220,86 @@ class GenerationReliabilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             asyncio.run(scenario(root))
 
+    def test_6789_nano_banana_3_generates_and_saves_native_8k(self):
+        async def scenario(root):
+            model = "gemini-nano-banana-3"
+            provider = {"id": "api-6789", "base_url": "https://www.6789api.top", "protocol": "openai",
+                        "image_models": [model, "gemini-nano-banana-2.1"], "model_protocols": {model: "gemini"}}
+            dimensions = (10880, 6120)
+            with Image.new("L", dimensions, 110) as image, BytesIO() as buffer:
+                image.save(buffer, format="JPEG")
+                original = buffer.getvalue()
+            reference = Path(root, "reference.png")
+            Image.new("RGB", (96, 54), "red").save(reference)
+            submissions = []
+            lookups = []
+
+            def gateway(request):
+                path = request.url.path
+                if request.method == "POST":
+                    self.assertEqual(path, f"/v1beta/models/{model}:generateContent")
+                    self.assertEqual(request.headers["x-goog-api-key"], "fixture")
+                    body = json.loads(request.content)
+                    submissions.append(body)
+                    if len(body["contents"][0]["parts"]) > 1:
+                        return httpx.Response(200, json={"task_id": "banana-8k-test", "status": "queued"})
+                    inline = {"mimeType": "image/jpeg", "data": base64.b64encode(original).decode("ascii")}
+                    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"inlineData": inline}]}}]})
+                lookups.append(path)
+                if path == "/v1/images/generations/banana-8k-test":
+                    self.assertEqual(request.headers["authorization"], "Bearer fixture")
+                    file_data = {"mimeType": "image/jpeg", "fileUri": "https://results.fixture.invalid/original"}
+                    return httpx.Response(200, json={"status": "succeeded", "candidates": [{"content": {"parts": [{"fileData": file_data}]}}]})
+                self.assertEqual(path, "/original")
+                return httpx.Response(200, content=original, headers={"content-type": "image/jpeg"})
+
+            client_type = httpx.AsyncClient
+            with mock.patch.multiple(
+                main, get_api_provider=mock.Mock(return_value=provider),
+                provider_env_key_value=mock.Mock(return_value="fixture"),
+                OUTPUT_OUTPUT_DIR=root, GLOBAL_LOOP=None, save_to_history=mock.Mock(),
+                CANVAS_TASKS_FILE=str(Path(root, "tasks.json")), CANVAS_TASKS={}, CANVAS_IMAGE_BACKGROUND_TASKS={},
+            ), mock.patch.object(main.httpx, "AsyncClient", side_effect=lambda **options: client_type(
+                transport=httpx.MockTransport(gateway), **options,
+            )):
+                record = main.public_provider(provider, key_profile_store={"providers": {}})
+                self.assertEqual(set(record["image_model_options"]), {model})
+                self.assertEqual(record["image_model_options"][model]["preset_sizes"]["8k"]["16:9"], "10880x6120")
+                self.assertEqual(main.canvas_reference_image_limits([record])["models"][provider["id"]][model], 14)
+                async with client_type(transport=httpx.ASGITransport(app=main.app), base_url="http://127.0.0.1") as client:
+                    common = {"model": model, "provider_id": provider["id"], "prompt": "商品图", "resolution": "8k"}
+                    generated = await client.post("/api/online-image", json={**common, "aspect_ratio": "16:9"})
+                    text_result = generated.raise_for_status().json()
+                    created = (await client.post("/api/canvas-image-tasks", json={
+                        **common, "size": "1600x900", "aspect_ratio": "source", "history_source": "commerce",
+                        "reference_images": [{"url": "/output/reference.png"}],
+                    })).raise_for_status().json()
+                    task_id = created["task_id"]
+                    await main.CANVAS_IMAGE_BACKGROUND_TASKS[task_id]
+                    task = (await client.get(f"/api/canvas-image-tasks/{task_id}")).raise_for_status().json()
+                    self.assertEqual(task["status"], "succeeded", task.get("error"))
+                    for result in (text_result, task["result"]):
+                        image_item, = result["image_items"]
+                        self.assertEqual((image_item["natural_w"], image_item["natural_h"]), dimensions)
+                        with Image.open(main.output_file_from_url(image_item["url"])) as saved:
+                            self.assertEqual(saved.size, dimensions)
+                            self.assertEqual(saved.getpixel((0, 0)), (110, 110, 110))
+                    invalid = await client.post("/api/canvas-image-tasks", json={**common, "model": "gemini-nano-banana-2.1"})
+                    self.assertEqual(invalid.status_code, 422)
+                self.assertEqual(main.save_to_history.call_count, 2)
+                for entry in main.save_to_history.call_args_list:
+                    record = entry.args[0]
+                    self.assertEqual(record["model"], model)
+                    self.assertEqual(record["params"]["resolution"], "8k")
+
+            self.assertEqual(lookups, ["/v1/images/generations/banana-8k-test", "/original"])
+            self.assertEqual([body["generationConfig"]["imageConfig"] for body in submissions],
+                             [{"imageSize": "8K", "aspectRatio": "16:9"}] * 2)
+            self.assertIn("inlineData", submissions[1]["contents"][0]["parts"][1])
+
+        with tempfile.TemporaryDirectory() as root:
+            asyncio.run(scenario(root))
+
     def test_soonstudio_image_requests_use_the_resolved_resolution(self):
         async def scenario():
             provider = {"id": "soon-fixture", "name": "SoonStudio", "base_url": "https://api.soonstudio.ai",
@@ -149,12 +318,98 @@ class GenerationReliabilityTests(unittest.TestCase):
                  )):
                 await main.generate_ai_image("产品图", "2560x1440", "auto", "gpt-image-2")
                 await main.generate_ai_image("产品图", "2560x1440", "auto", "nano-banana", resolution="4K", size_is_resolved=True)
+                lite = "gemini-3.1-flash-lite-image"
+                await main.generate_ai_image("产品图", "2560x1440", "auto", lite)
+                await main.generate_ai_image("商品长图", "1536x12288", "auto", "gemini-3.1-flash-image-preview",
+                                             aspect_ratio="1:8", resolution="4k")
+                with self.assertRaises(main.HTTPException) as lite_error:
+                    await main.generate_ai_image("产品图", "2560x1440", "auto", lite, resolution="4k")
+                self.assertEqual(lite_error.exception.status_code, 400)
+                self.assertIn("1K", lite_error.exception.detail)
                 with self.assertRaises(main.HTTPException) as error:
                     await main.generate_ai_image("产品图", "2560x1440", "auto", "gpt-image-2-1k")
                 self.assertEqual(error.exception.status_code, 400)
-            self.assertEqual([body["image_size"] for body in bodies], ["2K", "4K"])
+            self.assertEqual([body["image_size"] for body in bodies], ["2K", "4K", "1K", "4K"])
+            self.assertEqual(bodies[-1]["aspect_ratio"], "1:8")
 
         asyncio.run(scenario())
+
+    def test_soonstudio_exposes_options_only_for_models_in_its_catalog(self):
+        lite = "gemini-3.1-flash-lite-image"
+        preview = "gemini-3.1-flash-image-preview"
+        provider = {"id": "soon-fixture", "base_url": "https://api.soonstudio.ai/v1", "protocol": "openai",
+                    "image_models": [lite, preview, "nano-banana-pro"]}
+        with mock.patch.object(main, "provider_env_key_value", return_value=""):
+            record = main.public_provider(provider, key_profile_store={"providers": {}})
+            other = main.public_provider({**provider, "base_url": "https://fixture.invalid"},
+                                         key_profile_store={"providers": {}})
+        self.assertEqual(record["image_models"], provider["image_models"])
+        self.assertEqual(record["image_model_options"], {
+            lite: {"fixed_resolution": "1k"},
+            preview: {"aspect_ratios": [label for _, _, label in main.GEMINI_ASPECT_RATIO_CHOICES]},
+        })
+        self.assertNotIn("image_model_options", other)
+
+    def test_soonstudio_nano_banana_3_polls_and_saves_with_the_catalog_id(self):
+        async def scenario(root):
+            model = "gemini-nano-banana-3"
+            provider = {"id": "soon-fixture", "base_url": "https://api.soonstudio.ai/v1",
+                        "protocol": "openai", "image_models": [model], "model_protocols": {model: "openai"}}
+            reference = Path(root, "reference.png")
+            Image.new("RGB", (32, 24), "red").save(reference)
+            encoded = base64.b64encode(reference.read_bytes()).decode("ascii")
+            submissions = []
+            polls = []
+
+            def gateway(request):
+                self.assertEqual(request.headers["authorization"], "Bearer fixture")
+                self.assertNotIn("x-goog-api-key", request.headers)
+                binding = request.headers["x-studio-task-id"]
+                if request.method == "POST":
+                    self.assertEqual(request.url.path, "/v1/images/generations")
+                    self.assertEqual(request.url.params["async"], "true")
+                    submissions.append((binding, json.loads(request.content)))
+                    return httpx.Response(200, json={"data": [{"task_id": binding, "status": "queued"}]})
+                self.assertEqual(request.url.path, f"/v1/images/tasks/{binding}")
+                polls.append(binding)
+                return httpx.Response(200, json={"data": {"status": "succeeded", "b64_json": encoded}})
+
+            client_type = httpx.AsyncClient
+            with mock.patch.multiple(
+                main, get_api_provider=mock.Mock(return_value=provider),
+                provider_env_key_value=mock.Mock(return_value="fixture"),
+                OUTPUT_OUTPUT_DIR=root, GLOBAL_LOOP=None, save_to_history=mock.Mock(),
+                CANVAS_TASKS_FILE=str(Path(root, "tasks.json")), CANVAS_TASKS={}, CANVAS_IMAGE_BACKGROUND_TASKS={},
+            ), mock.patch.object(main.httpx, "AsyncClient", side_effect=lambda **options: client_type(
+                transport=httpx.MockTransport(gateway), **options,
+            )):
+                async with client_type(transport=httpx.ASGITransport(app=main.app), base_url="http://127.0.0.1") as client:
+                    common = {"model": model, "provider_id": provider["id"], "prompt": "商品图",
+                              "aspect_ratio": "4:3", "resolution": "2k"}
+                    text_result = (await client.post("/api/online-image", json=common)).raise_for_status().json()
+                    created = (await client.post("/api/canvas-image-tasks", json={
+                        **common, "reference_images": [{"url": "/output/reference.png"}],
+                    })).raise_for_status().json()
+                    task_id = created["task_id"]
+                    await main.CANVAS_IMAGE_BACKGROUND_TASKS[task_id]
+                    task = (await client.get(f"/api/canvas-image-tasks/{task_id}")).raise_for_status().json()
+                    self.assertEqual(task["status"], "succeeded", task.get("error"))
+                    for result in (text_result, task["result"]):
+                        self.assertEqual(len(result["images"]), 1)
+                        with Image.open(main.output_file_from_url(result["images"][0])) as saved:
+                            self.assertEqual(saved.size, (32, 24))
+                self.assertEqual(main.save_to_history.call_count, 2)
+                self.assertEqual(main.save_to_history.call_args.args[0]["model"], model)
+
+            self.assertEqual([binding for binding, _ in submissions], polls)
+            self.assertEqual(len(submissions), 2)
+            for _, body in submissions:
+                self.assertEqual((body["model"], body["aspect_ratio"], body["image_size"]), (model, "4:3", "2K"))
+            self.assertNotIn("image", submissions[0][1])
+            self.assertEqual(submissions[1][1]["image"], [encoded])
+
+        with tempfile.TemporaryDirectory() as root:
+            asyncio.run(scenario(root))
 
     def test_svg_author_retry_requires_an_explicit_rejection_before_task_creation(self):
         error = {"code": "ERR-FIXTURE", "message": "Bad request to openai: SVG generation requires '***.model'."}

@@ -7,13 +7,15 @@
     };
     const stages = ['local', 'provider', 'query', 'download', 'save'];
     const codes = {
-        models_ok:'已验证模型列表', generation_ok:'已收到平台结果', sync_result:'同步出图无需查询',
+        models_ok:'模型列表可访问，长时间生图仍待验证', generation_ok:'已收到平台结果',
+        generation_response:'已收到完整生图响应', sync_result:'同步出图无需查询',
         awaiting_task:'将在实际生图时自动记录', models_unavailable:'平台未提供模型列表，将在实际生图时自动记录',
         unknown_task:'平台未返回可识别的任务状态',
         missing_key:'API 设置中还没有此平台的密钥', proxy:'无法连接代理', timeout:'请求超时',
         tls:'安全连接失败', dns:'域名解析失败', connection:'连接失败',
         permission:'保存目录不可写', disk_full:'磁盘空间不足', local_file_missing:'本地文件已丢失',
         invalid_image:'平台返回的内容无法打开为图片', invalid_response:'平台返回了无效的模型列表',
+        invalid_generation_response:'生图响应无法解析',
         preview_unavailable:'图片已保存，页面无法加载', verifying_preview:'正在验证页面能否打开图片',
         http_401:'平台鉴权失败（401）', http_403:'访问被拒绝（403）', http_407:'代理需要认证（407）',
         http_410:'地址已失效（410）', http_429:'平台限制请求频率（429）',
@@ -73,7 +75,7 @@
     }
 
     function proxyDescription(row) {
-        return row.proxy_route === 'proxy' ? '使用应用代理' : row.proxy_route === 'direct' ? '未使用应用代理' : '';
+        return row.proxy_route === 'proxy' ? '经 HTTP 客户端代理' : row.proxy_route === 'direct' ? 'HTTP 客户端直连' : '';
     }
 
     function render() {
@@ -92,6 +94,7 @@
                 description(stage, row), row.origin, proxyDescription(row), describeTime(row.checked_at),
                 row.elapsed_ms != null ? `${row.elapsed_ms} ms` : '',
                 row.recovery_id ? `恢复编号 ${row.recovery_id}` : '',
+                row.probe ? `模型列表检测 ${labels[row.probe.status]}（${description(stage, row.probe)}）` : '',
             ].filter(Boolean).join(' · ');
             if (extra.textContent) info.append(extra);
             const badge = document.createElement('span');
@@ -111,7 +114,7 @@
         const passivePending = ['query', 'download', 'save'].some(stage => (rows[stage]?.status || 'unknown') === 'unknown');
         if (select.value && !hasError && passivePending) {
             hint.hidden = false;
-            hint.textContent = '任务查询、结果取图、保存和显示会在下次实际生图时自动记录，主动检测不消耗额度。';
+            hint.textContent = '主动检测读取模型列表，不消耗生图额度。实际生图时会记录提交、查询、取图和保存结果。';
         } else {
             hint.hidden = true;
             hint.textContent = '';
@@ -247,11 +250,7 @@
             if (token !== revision || !panel.open) return;
             const configured = result.configured.status === 'ok';
             const direct = result.no_proxy.status === 'ok';
-            const compareHint = configured && !direct ? '此域名目前需要应用代理。'
-                : !configured && direct ? '请优先检查代理节点、认证或分流。'
-                : !configured ? '请保持代理设置一致，换手机热点复测，帮助判断公司网络的影响。'
-                : '两种方式均收到响应。请查看原任务的取图错误。';
-            comparisonText = `${result.configured.origin} · 当前设置 ${configured ? '可达' : '失败'}（${description(target, result.configured)}） · 不使用应用代理 ${direct ? '可达' : '失败'}（${description(target, result.no_proxy)}）。${compareHint} 对照检查域名；TUN 和公司透明代理仍可能生效。`;
+            comparisonText = `${result.configured.origin} · 当前设置 ${configured ? '可达' : '失败'}（${[description(target, result.configured), proxyDescription(result.configured), result.configured.http_version].filter(Boolean).join(' · ')}） · HTTP 客户端直连 ${direct ? '可达' : '失败'}（${description(target, result.no_proxy)}）。这是短连接检测。系统隧道或透明代理仍可能生效。`;
         } catch {
             if (token !== revision || !panel.open) return;
             comparisonText = '当前平台没有可对照的地址，或检测未完成。';
@@ -265,6 +264,7 @@
         const report = Object.entries(rows).map(([stage, row]) => [
             labels[stage], labels[row.status], row.code, row.origin, proxyDescription(row),
             row.checked_at ? new Date(row.checked_at * 1000).toISOString() : '', row.recovery_id,
+            row.probe ? `模型列表检测 ${labels[row.probe.status]} ${row.probe.code}` : '',
         ].filter(Boolean).join(' · '));
         const text = ['小美画布网络监测', select.selectedOptions[0]?.text, ...report, comparisonText].filter(Boolean).join('\n');
         clearTimeout(copyTimer);

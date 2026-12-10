@@ -66,6 +66,11 @@ test('poll decisions cover success, empty output, and failure', () => {
     assert.equal(kernel.pollDecision({ status: 'succeeded', result: { images: [{ url: 'https://img/a.png' }] } }).state, 'succeeded');
     assert.equal(kernel.pollDecision({ status: 'succeeded', result: {} }).state, 'empty');
     assert.equal(kernel.pollDecision({ status: 'failed', error: 'quota', upstream_terminal_error: true }).terminal, true);
+    const unknown = kernel.pollDecision({ status: 'unknown', upstream_task_id: 'task-42' });
+    assert.equal(unknown.state, 'failed');
+    assert.equal(unknown.outcome, 'UNKNOWN');
+    assert.equal(unknown.recoverId, 'task-42');
+    assert.match(unknown.message, /可能已处理并扣费/);
     assert.equal(kernel.pollDecision({ status: 'jimeng_pending' }).state, 'jimeng_pending');
     assert.equal(kernel.pollDecision({ status: 'queued' }).state, 'pending');
     const request = kernel.taskRequest('video', { providerId: 'shop', model: 'm', prompt: 'hi', projectId: 'default' });

@@ -36,7 +36,7 @@ import html
 import importlib.util
 from importlib import metadata as importlib_metadata
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, aclosing, asynccontextmanager, contextmanager
+from contextlib import ExitStack, aclosing, asynccontextmanager, contextmanager, nullcontext
 from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from pathlib import Path, PurePosixPath
@@ -51,6 +51,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from fastapi.middleware.cors import CORSMiddleware
+from uvicorn.protocols.websockets.wsproto_impl import WSProtocol
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ImageContent, TextContent
@@ -333,6 +334,7 @@ import provider_catalog
 from workspace_events import WorkspaceEvents
 import image_result_recovery
 import image_task_queries
+import image_request_transport
 from image_task_queries import (
     extract_task_id, extract_task_id_from_text, image_task_error_code,
     image_task_error_payload, image_task_fail_reason, image_task_status,
@@ -683,6 +685,12 @@ async def startup_event():
         start_scheduled_task_scheduler()
     except Exception as exc:
         print(f"初始化定时任务失败: {exc}")
+    lan_port = getattr(app.state, "canvas_local_port", 0)
+    if lan_port and _canvas_share_has_active_records("lan"):
+        try:
+            await _start_canvas_lan_gateway(lan_port)
+        except (OSError, RuntimeError) as exc:
+            print(f"恢复局域网分享失败：{exc}")
 
 
 @app.on_event("shutdown")
@@ -697,7 +705,7 @@ async def shutdown_event():
     except Exception as exc:
         print(f"停止 Bot 团队回合失败: {exc}")
     await asyncio.to_thread(_browser_agent_stop)
-    await asyncio.to_thread(stop_canvas_share_services)
+    await stop_canvas_share_services()
     try:
         await VIDEO_WORKBENCH.aclose()
     except Exception as exc:
@@ -913,13 +921,14 @@ CANVAS_SHARES_FILE = os.path.join(DATA_DIR, "canvas_shares.json")
 CANVAS_SHARE_COOKIE = "xiaomei_canvas_share"
 # 分享链接只保存 token 的摘要；原始 token 只在创建响应中返回一次。
 CANVAS_SHARE_TOKEN_BYTES = 32
-CANVAS_SHARE_GATEWAY_PORT = 0
-CANVAS_SHARE_GATEWAY_SERVER = None
-CANVAS_SHARE_GATEWAY_THREAD = None
+# Electron 的 User-Agent 可以包含中文应用名。此实现会保留握手头中的原始字节。
+CANVAS_WEBSOCKET_OPTIONS = {"ws": WSProtocol, "ws_ping_interval": None, "ws_ping_timeout": None}
+CANVAS_SHARE_GATEWAYS = {}
+CANVAS_SHARE_GATEWAY_LOCK = asyncio.Lock()
 CANVAS_SHARE_TUNNEL_PROCESS = None
 CANVAS_SHARE_TUNNEL_URL = ""
-CANVAS_SHARE_TUNNEL_READY = None
 CANVAS_SHARE_TUNNEL_LOCK = Lock()
+CANVAS_SHARE_TUNNEL_OPERATION_LOCK = asyncio.Lock()
 CANVAS_SHARE_BOOTSTRAP_LOCK = Lock()
 CANVAS_SHARE_LOCK = Lock()
 CANVAS_TASKS_FILE = os.path.join(DATA_DIR, "canvas_tasks.json")
@@ -2630,6 +2639,16 @@ def public_provider(provider, codex_image_models=None, key_profile_store=None):
     item["svg_image_models"] = [
         model for model in item.get("image_models") or [] if supports_gpt_image_svg(provider, model)
     ]
+    if is_soonstudio_provider(provider):
+        item["image_model_options"] = {
+            model: options for model in item.get("image_models") or []
+            if (options := soonstudio_image_model_options(model))
+        }
+    elif is_6789_provider(provider):
+        item["image_model_options"] = {
+            model: {"aspect_ratios": list(NANO_BANANA_3_8K_SIZES), "preset_sizes": {"8k": NANO_BANANA_3_8K_SIZES}}
+            for model in item.get("image_models") or [] if supports_6789_nano_banana_3(provider, model)
+        }
     if provider.get("id") == "runninghub":
         wallet_key = runninghub_wallet_key_value()
         item.update({
@@ -3646,7 +3665,7 @@ async def delete_scheduled_task(task_id: str):
 CANVAS_TASKS: Dict[str, Dict[str, Any]] = {}
 CANVAS_TASK_LOCK = Lock()
 CANVAS_TASK_STORE_VERSION = 1
-CANVAS_TASK_TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
+CANVAS_TASK_TERMINAL_STATUSES = {"succeeded", "failed", "cancelled", "unknown"}
 CANVAS_IMAGE_BACKGROUND_TASKS: Dict[str, asyncio.Task] = {}
 # 视频生成是一个同步长轮询请求；用浏览器生成的不透明请求 ID 关联当前处理任务，
 # 让画布上的“取消视频”能立即停止本地等待，而不是只能等平台超时。
@@ -3794,11 +3813,19 @@ def load_canvas_task_store():
             continue
         status = str(task.get("status") or "").lower()
         if status in {"queued", "running"}:
+            request_id = task.get("image_submission_request_id", "")
+            unknown = status == "running" and (
+                request_id or (task.get("provider_id") == "api-6789" and task.get("type") == "online-image")
+            )
             task.update({
-                "status": "failed",
+                "status": "unknown" if unknown else "failed",
+                **({"submission_outcome": "UNKNOWN", "request_id": request_id} if unknown else {}),
                 "error": (
                     "服务在生图任务进行中重启，本地等待已中断。平台任务编号已保存，可查询原任务结果，请勿重复生成。"
                     if task.get("upstream_task_id")
+                    else ("6789API 生图结果未知（UNKNOWN）。服务重启前任务正在运行，平台可能已处理并扣费，请先在平台后台核对。"
+                          + (f"请求编号 {request_id}。" if request_id else ""))
+                    if unknown
                     else "服务在生图任务进行中重启，后台任务已中断，请重新生成。"
                 ),
                 "status_code": 503,
@@ -6912,32 +6939,7 @@ def _share_local_lan_host() -> str:
                 return str(addr)
         except ValueError:
             continue
-    return "127.0.0.1"
-
-
-def _share_request_port(request: Request) -> int:
-    try:
-        if request.url.port:
-            return int(request.url.port)
-    except Exception:
-        pass
-    try:
-        return int(os.getenv("XIAOMEI_CANVAS_PORT", "3000"))
-    except (TypeError, ValueError):
-        return 3000
-
-
-def _share_lan_base_url(request: Request) -> str:
-    port = _share_request_port(request)
-    suffix = "" if port in {80, 443} else f":{port}"
-    scheme = "https" if request.url.scheme == "https" else "http"
-    return f"{scheme}://{_share_local_lan_host()}{suffix}"
-
-
-def _share_gateway_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
+    return ""
 
 
 async def _share_gateway_denied(send, status: int = 403, detail: str = "分享链接无效"):
@@ -6951,12 +6953,12 @@ async def _share_gateway_denied(send, status: int = 403, detail: str = "分享�
 
 
 class CanvasShareGateway:
-    """Cloudflare 隧道专用的受限入口。
+    """局域网分享和 Cloudflare 隧道共用的受限入口。
 
     主应用仍然负责真正的画布读写；此 ASGI 外壳只允许静态资源、分享范围内
     的画布接口和被允许引用的媒体。可编辑链接还会按白名单放行浏览器本地
     图片编辑所需的派生上传/去背景/素材打包接口，避免把本地 AI 配置、生成
-    接口或其它画布暴露到互联网。
+    接口或其它画布暴露给访客。
     """
     def __init__(self, upstream):
         self.upstream = upstream
@@ -7131,43 +7133,53 @@ def _download_cloudflared_if_missing() -> str:
         return destination
 
 
-def _share_gateway_running() -> bool:
-    return bool(CANVAS_SHARE_GATEWAY_THREAD and CANVAS_SHARE_GATEWAY_THREAD.is_alive() and CANVAS_SHARE_GATEWAY_PORT)
-
-
-def _wait_for_local_port(port: int, timeout: float = 8.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", int(port)), timeout=0.25):
-                return True
-        except OSError:
-            time.sleep(0.05)
-    return False
-
-
-def _start_canvas_share_gateway() -> int:
-    global CANVAS_SHARE_GATEWAY_PORT, CANVAS_SHARE_GATEWAY_SERVER, CANVAS_SHARE_GATEWAY_THREAD
-    if _share_gateway_running():
-        return CANVAS_SHARE_GATEWAY_PORT
+async def _start_canvas_share_gateway(host: str = "127.0.0.1", port: int = 0) -> int:
     import uvicorn
-    port = _share_gateway_free_port()
-    gateway = CanvasShareGateway(app)
-    config = uvicorn.Config(gateway, host="127.0.0.1", port=port, log_level="warning", access_log=False, lifespan="off")
-    server = uvicorn.Server(config)
-    # Uvicorn 仅允许主线程安装进程信号处理器；隧道网关是应用退出时自动停的后台线程。
-    server.install_signal_handlers = lambda: None
-    thread = Thread(target=server.run, name="xiaomei-share-gateway", daemon=True)
-    CANVAS_SHARE_GATEWAY_PORT = port
-    CANVAS_SHARE_GATEWAY_SERVER = server
-    CANVAS_SHARE_GATEWAY_THREAD = thread
-    thread.start()
-    if not _wait_for_local_port(port):
-        CANVAS_SHARE_GATEWAY_PORT = 0
-        CANVAS_SHARE_GATEWAY_SERVER = None
-        CANVAS_SHARE_GATEWAY_THREAD = None
-        raise RuntimeError("共享网关启动超时")
-    return port
+
+    address = (host, port)
+    async with CANVAS_SHARE_GATEWAY_LOCK:
+        current = CANVAS_SHARE_GATEWAYS.get(address)
+        if current and not current[2].done():
+            return current[0]
+
+        with ExitStack() as resources:
+            listener = resources.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            reuse_option = socket.SO_EXCLUSIVEADDRUSE if os.name == "nt" else socket.SO_REUSEADDR
+            listener.setsockopt(socket.SOL_SOCKET, reuse_option, 1)
+            listener.bind(address)
+            bound_port = listener.getsockname()[1]
+            config = uvicorn.Config(CanvasShareGateway(app), host=host, port=bound_port,
+                                    log_level="warning", access_log=False, lifespan="off",
+                                    timeout_graceful_shutdown=2, **CANVAS_WEBSOCKET_OPTIONS)
+            server = uvicorn.Server(config)
+            # Both listeners share the app's WebSocket connections and event loop.
+            server.capture_signals = nullcontext
+            server.install_signal_handlers = lambda: None
+            task = asyncio.create_task(server.serve(sockets=[listener]))
+            try:
+                deadline = time.monotonic() + 3
+                while not server.started and not task.done() and time.monotonic() < deadline:
+                    await asyncio.sleep(0.02)
+                if not server.started or task.done():
+                    raise RuntimeError("共享网关未能启动")
+            except BaseException:
+                server.should_exit = True
+                await asyncio.gather(task, return_exceptions=True)
+                raise
+            resources.pop_all()
+            CANVAS_SHARE_GATEWAYS[address] = (bound_port, server, task)
+            return bound_port
+
+
+async def _start_canvas_lan_gateway(port: int) -> str:
+    host = _share_local_lan_host()
+    if not host:
+        raise RuntimeError("找不到可用的局域网地址。请连接局域网后重试。")
+    try:
+        bound_port = await _start_canvas_share_gateway(host, port)
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError("无法启动局域网分享。请检查局域网连接和端口占用后重试。") from exc
+    return f"http://{host}:{bound_port}"
 
 
 def _cloudflared_output_reader(process, ready: Event):
@@ -7179,7 +7191,8 @@ def _cloudflared_output_reader(process, ready: Event):
             if not match:
                 continue
             with CANVAS_SHARE_TUNNEL_LOCK:
-                CANVAS_SHARE_TUNNEL_URL = match.group(0).rstrip("/")
+                if CANVAS_SHARE_TUNNEL_PROCESS is process:
+                    CANVAS_SHARE_TUNNEL_URL = match.group(0).rstrip("/")
             ready.set()
     except Exception:
         pass
@@ -7187,94 +7200,88 @@ def _cloudflared_output_reader(process, ready: Event):
         ready.set()
 
 
-def _start_canvas_share_tunnel() -> str:
-    global CANVAS_SHARE_TUNNEL_PROCESS, CANVAS_SHARE_TUNNEL_URL, CANVAS_SHARE_TUNNEL_READY
+async def _start_canvas_share_tunnel() -> str:
+    global CANVAS_SHARE_TUNNEL_PROCESS, CANVAS_SHARE_TUNNEL_URL
     with CANVAS_SHARE_TUNNEL_LOCK:
         if CANVAS_SHARE_TUNNEL_PROCESS is not None and CANVAS_SHARE_TUNNEL_PROCESS.poll() is None and CANVAS_SHARE_TUNNEL_URL:
             return CANVAS_SHARE_TUNNEL_URL
     try:
-        executable = _download_cloudflared_if_missing()
+        executable = await asyncio.to_thread(_download_cloudflared_if_missing)
     except Exception as exc:
         raise RuntimeError(f"未能准备 cloudflared：{exc}") from exc
-    gateway_port = _start_canvas_share_gateway()
+    gateway_port = await _start_canvas_share_gateway()
     ready = Event()
-    process = subprocess.Popen(
-        [executable, "tunnel", "--url", f"http://127.0.0.1:{gateway_port}"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    try:
+        process = subprocess.Popen(
+            [executable, "tunnel", "--url", f"http://127.0.0.1:{gateway_port}"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError:
+        await _stop_canvas_share_gateway()
+        raise
     with CANVAS_SHARE_TUNNEL_LOCK:
         CANVAS_SHARE_TUNNEL_PROCESS = process
         CANVAS_SHARE_TUNNEL_URL = ""
-        CANVAS_SHARE_TUNNEL_READY = ready
-    Thread(target=_cloudflared_output_reader, args=(process, ready), name="xiaomei-cloudflared-reader", daemon=True).start()
-    if not ready.wait(20):
-        try:
-            process.terminate()
-            process.wait(timeout=3)
-        except Exception:
-            try:
-                process.kill()
-            except Exception:
-                pass
-        _stop_canvas_share_gateway()
-        raise RuntimeError("Cloudflare 临时隧道启动超时，请检查 cloudflared 输出或网络连接。")
-    with CANVAS_SHARE_TUNNEL_LOCK:
-        public_url = CANVAS_SHARE_TUNNEL_URL
-    if not public_url:
-        _stop_canvas_share_gateway()
-        raise RuntimeError("Cloudflare 没有返回临时分享地址。")
-    return public_url
+    try:
+        Thread(target=_cloudflared_output_reader, args=(process, ready), name="xiaomei-cloudflared-reader", daemon=True).start()
+        if not await asyncio.to_thread(ready.wait, 20):
+            raise RuntimeError("Cloudflare 临时隧道启动超时，请检查 cloudflared 输出或网络连接。")
+        with CANVAS_SHARE_TUNNEL_LOCK:
+            public_url = CANVAS_SHARE_TUNNEL_URL
+        if not public_url:
+            raise RuntimeError("Cloudflare 没有返回临时分享地址。")
+        return public_url
+    except BaseException:
+        await _stop_canvas_share_tunnel()
+        raise
 
 
-def _stop_canvas_share_gateway() -> None:
-    global CANVAS_SHARE_GATEWAY_PORT, CANVAS_SHARE_GATEWAY_SERVER, CANVAS_SHARE_GATEWAY_THREAD
-    server = CANVAS_SHARE_GATEWAY_SERVER
-    thread = CANVAS_SHARE_GATEWAY_THREAD
-    if server is not None:
-        try:
+async def _stop_canvas_share_gateway(host: str = "127.0.0.1", port: int = 0) -> None:
+    async with CANVAS_SHARE_GATEWAY_LOCK:
+        gateway = CANVAS_SHARE_GATEWAYS.pop((host, port), None)
+        if gateway:
+            _, server, task = gateway
             server.should_exit = True
-        except Exception:
-            pass
-    if thread and thread.is_alive():
-        thread.join(timeout=3)
-    CANVAS_SHARE_GATEWAY_PORT = 0
-    CANVAS_SHARE_GATEWAY_SERVER = None
-    CANVAS_SHARE_GATEWAY_THREAD = None
+            await task
 
 
-def stop_canvas_share_services() -> None:
-    global CANVAS_SHARE_TUNNEL_PROCESS, CANVAS_SHARE_TUNNEL_URL, CANVAS_SHARE_TUNNEL_READY
-    process = None
+async def _stop_canvas_share_tunnel() -> None:
+    global CANVAS_SHARE_TUNNEL_PROCESS, CANVAS_SHARE_TUNNEL_URL
     with CANVAS_SHARE_TUNNEL_LOCK:
         process = CANVAS_SHARE_TUNNEL_PROCESS
         CANVAS_SHARE_TUNNEL_PROCESS = None
         CANVAS_SHARE_TUNNEL_URL = ""
-        CANVAS_SHARE_TUNNEL_READY = None
     if process is not None and process.poll() is None:
         try:
             process.terminate()
-            process.wait(timeout=4)
+            await asyncio.to_thread(process.wait, timeout=4)
         except Exception:
             try:
                 process.kill()
             except Exception:
                 pass
-    _stop_canvas_share_gateway()
+    await _stop_canvas_share_gateway()
 
 
-def _canvas_share_public_record(record: Dict[str, Any], request: Request, token: str = "") -> Dict[str, Any]:
+async def stop_canvas_share_services() -> None:
+    await _stop_canvas_share_tunnel()
+    for host, port in list(CANVAS_SHARE_GATEWAYS):
+        await _stop_canvas_share_gateway(host, port)
+
+
+def _canvas_share_public_record(record: Dict[str, Any], token: str = "", lan_base: str = "") -> Dict[str, Any]:
     mode = str(record.get("mode") or "lan")
     if mode == "internet":
         base = str(CANVAS_SHARE_TUNNEL_URL or "").rstrip("/")
     else:
-        base = _share_lan_base_url(request).rstrip("/")
+        base = lan_base
     result = {
         "share_id": record.get("id"),
         "canvas_id": record.get("canvas_id"),
@@ -7293,9 +7300,9 @@ def _canvas_share_public_record(record: Dict[str, Any], request: Request, token:
     return result
 
 
-def _canvas_share_has_internet_records() -> bool:
+def _canvas_share_has_active_records(mode: str) -> bool:
     with CANVAS_SHARE_LOCK:
-        return any(_share_is_active(item) and str(item.get("mode") or "") == "internet" for item in _read_canvas_shares_unlocked())
+        return any(_share_is_active(item) and (item.get("mode") or "lan") == mode for item in _read_canvas_shares_unlocked())
 
 
 def _remove_canvas_share(share_id: str) -> bool:
@@ -9969,16 +9976,23 @@ async def httpx_request_with_transient_retries(client, method, url, attempts=2, 
             last_exc = exc
             if attempt + 1 >= attempts:
                 raise
-            print(f"[HTTPX-RETRY] {method} {url} transient error: {exc}; retry {attempt + 2}/{attempts}", flush=True)
+            log_net_error(f"HTTPX {method} 传输失败，第 {attempt + 2}/{attempts} 次尝试", exc, url)
             await asyncio.sleep(retry_delay * (attempt + 1))
     if last_exc:
         raise last_exc
     raise httpx.HTTPError(f"请求失败：{method} {url}")
 
+
 async def fetch_image_task_payload(client, task_id, provider=None):
     addresses = image_task_queries.endpoints(
         provider, task_id, apimart=is_apimart_provider(provider), fallback_base=AI_BASE_URL,
     )
+    if urllib.parse.urlsplit(str((provider or {}).get("base_url") or "")).hostname in {"6789api.top", "www.6789api.top"}:
+        if effective_image_request_mode(provider, "") != "openai-video-proxy":
+            documented = provider_endpoint_url(
+                provider, "image_task_endpoint", "/v1/images/generations/" + urllib.parse.quote(str(task_id), safe=""),
+            )
+            addresses = tuple(dict.fromkeys((documented, *addresses)))
     headers = api_headers(provider=provider)
 
     address = next(iter(addresses), "")
@@ -10013,17 +10027,40 @@ IMAGE_QUERY_OBSERVED = contextvars.ContextVar("image_query_observed", default=Fa
 # ``x-studio-task-id`` while polling.  Keep it in request-local context so
 # concurrent canvas tasks never leak one another's binding.
 IMAGE_TASK_BINDING_ID = contextvars.ContextVar("image_task_binding_id", default="")
+IMAGE_TASK_CANVAS_ID = contextvars.ContextVar("image_task_canvas_id", default="")
+
+
+def provider_image_client(provider, *, paid_6789=False, **options):
+    task_id = IMAGE_TASK_CANVAS_ID.get()
+
+    def record_submission(request_id):
+        update_canvas_task(task_id, {"image_submission_request_id": request_id})
+
+    return image_request_transport.image_client(
+        provider.get("id"), paid_6789=paid_6789, runtime_root=RUNTIME_ROOT,
+        binding_id=IMAGE_TASK_BINDING_ID.get(), on_send=record_submission if task_id else None,
+        **options,
+    )
 
 
 async def wait_for_image_task(client, task_id, provider=None):
     apimart = is_apimart_provider(provider)
-    return await image_task_queries.wait(
-        task_id, functools.partial(fetch_image_task_payload, client, task_id, provider),
-        timeout=APIMART_IMAGE_TASK_TIMEOUT if apimart else IMAGE_TASK_TIMEOUT,
-        interval=APIMART_IMAGE_POLL_INTERVAL if apimart else IMAGE_POLL_INTERVAL,
-        initial_delay=APIMART_IMAGE_INITIAL_POLL_DELAY if apimart else 0,
-        on_receipt=IMAGE_TASK_UPSTREAM_CALLBACK.get(),
-    )
+    try:
+        return await image_task_queries.wait(
+            task_id, functools.partial(fetch_image_task_payload, client, task_id, provider),
+            timeout=APIMART_IMAGE_TASK_TIMEOUT if apimart else IMAGE_TASK_TIMEOUT,
+            interval=APIMART_IMAGE_POLL_INTERVAL if apimart else (5 if is_6789_provider(provider) else IMAGE_POLL_INTERVAL),
+            initial_delay=APIMART_IMAGE_INITIAL_POLL_DELAY if apimart else 0,
+            on_receipt=IMAGE_TASK_UPSTREAM_CALLBACK.get(),
+        )
+    except (HTTPException, httpx.HTTPError) as exc:
+        if not isinstance(client, image_request_transport.Image6789Client):
+            raise
+        if isinstance(exc, HTTPException) and getattr(exc, "upstream_terminal_error", False):
+            raise
+        error = client.response_error("query", "平台已返回任务编号，暂未查到结果", exc)
+        error.upstream_task_id = task_id
+        raise error from exc
 
 
 def output_storage(category="output"):
@@ -10248,7 +10285,7 @@ def _auto_compress_oversize_reference_image(
         if allow_lossy_reencode:
             lossy_format = "WEBP" if has_alpha or source_format == "WEBP" else "JPEG"
             encodings = [("PNG", None)] if source_format == "PNG" else []
-            encodings.extend((lossy_format, quality) for quality in (92, 85, 75, 60, 45, 30, 15, 5, 1))
+            encodings.extend((lossy_format, quality) for quality in (100, 98, 96, 94, 92, 85, 75, 60, 45, 30, 15, 5, 1))
         resample = getattr(Image, "Resampling", Image).LANCZOS
         scale = 1.0 if try_original_size or not allow_resize else 0.90
 
@@ -10264,6 +10301,8 @@ def _auto_compress_oversize_reference_image(
                     if icc_profile:
                         save_kwargs["icc_profile"] = icc_profile
                     if output_format == "JPEG":
+                        if allow_lossy_reencode and quality > 92:
+                            save_kwargs["subsampling"] = 0
                         working.save(buffer, quality=quality, progressive=True, **save_kwargs)
                     elif output_format == "WEBP":
                         if max(working.size) > 16383:
@@ -22628,15 +22667,18 @@ async def save_ai_image_to_output(image_data, prefix="online_", category="output
     return url
 
 
-def retain_failed_image_results(provider_id, model, task_id, failed):
+def retain_failed_image_results(provider_id, model, task_id, failed, *, seedream_output_size=""):
     candidates = [
         {"url": item["value"]} if item.get("type") == "url" else
         {"b64_json": item["value"], "mime_type": item.get("mime_type")}
         for _, item, _ in failed
     ]
+    snapshot = {"data": candidates, "recovery_slots": [slot for slot, _, _ in failed]}
+    if seedream_output_size:
+        snapshot["seedream_output_size"] = seedream_output_size
     try:
         recovery_id = save_unparsed_image_response(
-            provider_id, model, {"data": candidates, "recovery_slots": [slot for slot, _, _ in failed]}, task_id,
+            provider_id, model, snapshot, task_id,
         )
     except OSError:
         recovery_id = ""
@@ -23575,13 +23617,8 @@ def friendly_image_network_error_detail(exc, provider_name="", model=""):
         or "remoteprotocolerror" in lower_text
     ):
         return (
-            f"{name} 在返回结果之前直接断开了连接（上游没有给出状态码或错误信息）。"
-            "实测这类聚合平台在同一个 API Key 并发提交多张生图、或两次提交间隔过短时，"
-            "会主动掐掉连接；也可能是上游网关等待超时。这不是本机网络或画布的故障。"
-            "建议：①把批量生图并发降到 1（在 API/.env 里设置 CANVAS_IMAGE_TASK_CONCURRENCY=1 后重启小美画布）；"
-            "②两次生成之间留出间隔，再点「重新生成」；"
-            "③如果频繁发生，改用其他生图平台或模型。"
-            "本次请求上游可能仍在处理，请先到该平台后台核对是否已经扣费。"
+            f"与 {name} 的连接在收到完整生图响应前中断。"
+            "平台可能已处理并扣费，请先到平台后台核对请求状态和扣费记录。"
         )
     if isinstance(exc, httpx.TimeoutException) or "timeout" in lower_text:
         return (
@@ -23625,6 +23662,22 @@ GEMINI_ASPECT_RATIO_CHOICES = [
     (1, 8, "1:8"),
     (8, 1, "8:1"),
 ]
+
+# Native 8K dimensions in the Gemini API image generation guide.
+NANO_BANANA_3_8K_SIZES = {
+    "1:1": "8192x8192", "1:4": "4096x16384", "1:8": "2816x22528",
+    "2:3": "6656x9984", "3:2": "9984x6656", "3:4": "7008x9344",
+    "4:1": "16384x4096", "4:3": "9344x7008", "4:5": "7268x9088",
+    "5:4": "9088x7268", "8:1": "22528x2816", "9:16": "6120x10880",
+    "16:9": "10880x6120", "21:9": "12244x5248",
+}
+NANO_BANANA_3_REFERENCE_LIMIT = 14
+
+
+def supports_6789_nano_banana_3(provider, model):
+    return (is_6789_provider(provider) and str(model or "").strip().lower().removeprefix("models/") == "gemini-nano-banana-3"
+            and effective_protocol(provider, model) == "gemini")
+
 
 def normalize_gemini_aspect_ratio(size, fallback="1:1", *, allowed_ratios=None):
     """把像素尺寸或自定义比例收敛到 Gemini imageConfig 接受的枚举。"""
@@ -23814,8 +23867,11 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
     endpoint = gemini_endpoint_url(provider, model_name)
     parts = [{"text": prompt.strip()}]
     reference_part_count = 0
-    request_refs = (reference_images or [])[:ONLINE_IMAGE_REFERENCE_MAX]
-    if request_refs and is_6789_provider(provider):
+    api_6789 = is_6789_provider(provider)
+    is_nano_banana_3 = supports_6789_nano_banana_3(provider, model_name)
+    reference_limit = min(ONLINE_IMAGE_REFERENCE_MAX, NANO_BANANA_3_REFERENCE_LIMIT) if is_nano_banana_3 else ONLINE_IMAGE_REFERENCE_MAX
+    request_refs = (reference_images or [])[:reference_limit]
+    if request_refs and api_6789:
         request_refs = await asyncio.to_thread(reference_images_for_6789_gemini, request_refs)
     for ref in request_refs:
         part = gemini_reference_part(ref)
@@ -23844,7 +23900,7 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
         require_aspect_ratio=(
             is_comfly_provider(provider)
             or outpaint_canvas
-            or (reference_part_count > 0 and not native_gemini)
+            or (reference_part_count > 0 and (not native_gemini or is_nano_banana_3))
         ),
         resolution=resolution,
     )
@@ -23858,6 +23914,8 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
         ratio = image_config.get('aspectRatio')
         if ratio and ratio not in caps['supportedAspectRatios']:
             raise HTTPException(status_code=400, detail=f"当前型号不支持画幅 {ratio}，请在产品保真中选择该型号允许的比例")
+    if is_nano_banana_3 and image_config.get("aspectRatio") == "auto":
+        image_config.pop("aspectRatio")
     body = {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
@@ -23865,18 +23923,24 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
             "imageConfig": image_config,
         },
     }
-    async with httpx.AsyncClient(timeout=httpx.Timeout(connect=20.0, read=GEMINI_IMAGE_REQUEST_TIMEOUT, write=120.0, pool=20.0)) as client:
-        # 按平台+模型串行化提交，避免上游在高并发时直接掐断连接。
-        # 名额在拿到响应后立刻释放，后续的异步任务轮询不占用名额。
-        slot = await acquire_gemini_image_slot(provider_id, model_name)
-        try:
-            response = await post_gemini_image_with_retry(
-                client, endpoint, api_headers(provider=provider, model=model_name), body
-            )
-        finally:
-            release_gemini_image_slot(slot)
+    timeout = httpx.Timeout(connect=20.0, read=GEMINI_IMAGE_REQUEST_TIMEOUT, write=120.0, pool=20.0)
+    async with provider_image_client(provider, paid_6789=api_6789, timeout=timeout) as client:
+        headers = api_headers(provider=provider, model=model_name)
+        if api_6789:
+            response = await client.post(endpoint, headers=headers, json=body)
+        else:
+            slot = await acquire_gemini_image_slot(provider_id, model_name)
+            try:
+                response = await post_gemini_image_with_retry(client, endpoint, headers, body)
+            finally:
+                release_gemini_image_slot(slot)
         response.raise_for_status()
-        raw = response.json()
+        try:
+            raw = response.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            if api_6789:
+                raise client.response_error("decode", "平台响应无法解析", exc) from exc
+            raise
         if isinstance(raw, dict):
             raw.setdefault("_request_meta", {})["submitted_aspect_ratio"] = image_config.get("aspectRatio", "")
         try:
@@ -23897,6 +23961,8 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
                         "task_id": task_id,
                     }
                 except HTTPException as task_error:
+                    if isinstance(task_error, image_request_transport.SubmissionError):
+                        raise
                     recovery_id = save_unparsed_image_response(
                         provider_id,
                         model_name,
@@ -23959,7 +24025,7 @@ async def generate_volcengine_provider_image(prompt, size, model, reference_imag
         application_limit=ONLINE_IMAGE_REFERENCE_MAX,
     )
     timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with provider_image_client(provider, timeout=timeout) as client:
         response = await client.post(endpoint, headers=api_headers(provider=provider), json=body)
         response.raise_for_status()
         payload = response.json()
@@ -24428,11 +24494,18 @@ def is_standard_image_ratio(value):
     return reduced in standard_labels or reduced == "7:3"
 
 
-def resolve_image_generation_params(size="1024x1024", resolution="", aspect_ratio="", model=""):
+def resolve_image_generation_params(size="1024x1024", resolution="", aspect_ratio="", model="", *, provider=None):
     """将画布画质选项解析为当前图像适配器的参数，不修改提示词。"""
     resolution = str(resolution or "").strip().lower()
     if not resolution:
         return {"size": size, "resolution": "", "aspect_ratio": aspect_ratio}
+    adaptive = str(aspect_ratio or "").strip().lower() in {"source", "adaptive", "keep_ratio"}
+    if resolution == "8k":
+        if not supports_6789_nano_banana_3(provider, model):
+            raise HTTPException(status_code=422, detail="8K 适用于 6789API 的 Nano Banana 3（Gemini 协议）。请切换模型或选择当前型号支持的分辨率。")
+        ratio = normalize_gemini_aspect_ratio(size if adaptive or not aspect_ratio else aspect_ratio)
+        return {"size": NANO_BANANA_3_8K_SIZES.get(ratio, size), "resolution": resolution,
+                "aspect_ratio": aspect_ratio if adaptive else ratio}
     if volcengine_images.is_seedream_55(model):
         presets = volcengine_images.SEEDREAM_55_PRESET_SIZES.get(resolution)
         if presets:
@@ -24452,7 +24525,6 @@ def resolve_image_generation_params(size="1024x1024", resolution="", aspect_rati
             return {"size": resolved, "resolution": resolution, "aspect_ratio": aspect_ratio or ratio}
     if resolution not in {"1k", "2k", "4k"}:
         raise HTTPException(status_code=422, detail="当前图片模型的分辨率请选择 1K、2K 或 4K")
-    adaptive = str(aspect_ratio or "").strip().lower() in {"source", "adaptive", "keep_ratio"}
 
     aspect_w, aspect_h = parse_ratio_or_size_dimensions(aspect_ratio) if not adaptive else (0, 0)
     size_w, size_h = parse_ratio_or_size_dimensions(size)
@@ -24562,6 +24634,7 @@ def comfly_gemini_reference_data_url(ref, max_size=1536, target_ratio=""):
         return value
 
 SOONSTUDIO_IMAGE_REFERENCE_MAX = 14
+SOONSTUDIO_NANO_BANANA_LITE = "gemini-3.1-flash-lite-image"
 SOONSTUDIO_SEEDREAM_REFERENCE_MAX = 10
 SOONSTUDIO_SEEDREAM_V55_MIN_PIXELS = 921_600
 SOONSTUDIO_SEEDREAM_V55_MAX_PIXELS = 8_294_400
@@ -24632,10 +24705,13 @@ def soonstudio_seedream_v55_dimensions(size):
     return width, height
 
 
-def soonstudio_seedream_v55_output_size(payload, provider, model, size):
+def seedream_v55_output_size(payload, provider, model, size):
+    supports_size_fitting = (
+        (is_soonstudio_provider(provider) and soonstudio_seedream_variant(model) == "v5.5")
+        or (is_6789_provider(provider) and volcengine_images.is_seedream_55(model))
+    )
     if (
-        not is_soonstudio_provider(provider)
-        or soonstudio_seedream_variant(model) != "v5.5"
+        not supports_size_fitting
         or payload.output_format or payload.operation or payload.outpaint_mode
         or payload.product_retouch or payload.product_fidelity.get("enabled")
         or (not payload.output_size and "size" not in payload.model_fields_set and not payload.resolution)
@@ -24681,10 +24757,23 @@ def soonstudio_output_resolution(model, requested_resolution=""):
 
 def soonstudio_fixed_output_resolution(model):
     """Return a catalog-declared fixed resolution, if the model has one."""
-    normalized = re.sub(r"[^a-z0-9]+", "-", str(model or "").strip().lower()).strip("-")
+    name = str(model or "").strip().lower()
+    if name == SOONSTUDIO_NANO_BANANA_LITE:
+        return "1K"
+    normalized = re.sub(r"[^a-z0-9]+", "-", name).strip("-")
     if normalized in {"gpt-image-2-all", "gpt-image-2-1k", "gpt-image-2-5-1k"}:
         return "1K"
     return ""
+
+
+def soonstudio_image_model_options(model):
+    options = {}
+    fixed_resolution = soonstudio_fixed_output_resolution(model)
+    if fixed_resolution:
+        options["fixed_resolution"] = fixed_resolution.lower()
+    if str(model or "").strip().lower() == "gemini-3.1-flash-image-preview":
+        options["aspect_ratios"] = [label for _, _, label in GEMINI_ASPECT_RATIO_CHOICES]
+    return options
 
 
 def seedream_55_edit_file(ref, index):
@@ -24716,11 +24805,11 @@ def seedream_55_edit_file(ref, index):
 
 async def generate_ai_image(prompt, size, quality, model, reference_images=None, provider_id="comfly", aspect_ratio="", background="auto", resolution="", *, size_is_resolved=False, prefer_native_gemini=False, output_format=""):
     from multi_agent_runtime import PAID_REQUEST_SCOPE
-    if resolution and not size_is_resolved:
-        params = resolve_image_generation_params(size, resolution, aspect_ratio, model)
+    provider = get_api_provider(provider_id)
+    if resolution and (not size_is_resolved or str(resolution).strip().lower() == "8k"):
+        params = resolve_image_generation_params(size, resolution, aspect_ratio, model, provider=provider)
         size, aspect_ratio, resolution = params["size"], params["aspect_ratio"], params["resolution"]
     requested_resolution = resolution
-    provider = get_api_provider(provider_id)
     if is_codex_provider(provider):
         return await generate_codex_provider_image(prompt, size, model, reference_images, provider)
     if is_gemini_cli_provider(provider):
@@ -24754,10 +24843,12 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
     requested_soonstudio_resolution = ""
     if is_soonstudio_provider(provider):
         _, size_resolution = runninghub_inputs.size_hints(size, parse_size_pair(size), resolution_default="")
+        fixed_resolution = soonstudio_fixed_output_resolution(model)
+        if model.strip().lower() == SOONSTUDIO_NANO_BANANA_LITE:
+            size_resolution = fixed_resolution
         requested_soonstudio_resolution = soonstudio_output_resolution(
             model, requested_resolution or size_resolution,
         )
-        fixed_resolution = soonstudio_fixed_output_resolution(model)
         if fixed_resolution and requested_soonstudio_resolution and requested_soonstudio_resolution != fixed_resolution:
             raise HTTPException(
                 status_code=400,
@@ -24809,7 +24900,7 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
     client_options = {"timeout": request_timeout, "follow_redirects": True}
     if is_gpt2:
         client_options.update({"http2": GPT_IMAGE2_EDIT_HTTP2, "limits": GPT_IMAGE2_EDIT_HTTP_LIMITS})
-    async with httpx.AsyncClient(**client_options) as client:
+    async with provider_image_client(provider, paid_6789=api_6789, **client_options) as client:
         response = None
         edit_idempotency_key = ""
         async def post_openai_edits(edit_files=None, svg_author=""):
@@ -25203,7 +25294,7 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
             edit_error_type = ""
             edit_request_status = None
             edit_received_image = False
-            edit_semaphore = gpt_image_2_edit_semaphore(provider.get("id"), model) if is_gpt2 else None
+            edit_semaphore = gpt_image_2_edit_semaphore(provider.get("id"), model) if is_gpt2 and not api_6789 else None
             edit_semaphore_acquired = False
             edit_wait_started = time.perf_counter() if edit_semaphore is not None else None
             edit_wait_seconds = 0.0
@@ -25248,51 +25339,61 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
                             content_type = content_type_for_path(mask_path)
                         opened.append(fh)
                         files.append(("mask", (filename, fh, content_type)))
-                try:
-                    edit_request_started = time.perf_counter()
+                if api_6789:
+                    # The paid transport preserves stage and outcome when the connection breaks.
                     response = await post_openai_edits(files)
-                except httpx.HTTPError as exc:
-                    edit_failed_status = -1
-                    edit_error_type = type(exc).__name__
-                    edit_failed_text = gpt_image_2_edit_network_error_detail(exc)
-                    log_net_error("GPT-Image-2 /images/edits 网络错误", exc, edit_url)
-                    response = None
-                else:
-                    edit_failed_status = response.status_code if response.status_code >= 400 else None
-                    edit_request_status = response.status_code
-                    edit_response_request_id = upstream_request_id(response)
-                    edit_failed_text = (response.text or "").strip()[:500] if response.status_code >= 400 else ""
-                    # 保存状态和请求 ID 后统一进入下面的错误分类分支；否则
-                    # response.raise_for_status() 会把 500/503 重新包装成通用错误。
-                    if response.status_code >= 400:
+                    if not is_gpt2 and not image_refs[0].get("outpaint_canvas") and (
+                        response.status_code in {404, 405, 415}
+                        or response.status_code in {400, 422} and images_api_unsupported(response)
+                    ):
+                        edit_failed_status = response.status_code
                         response = None
-                finally:
-                    edit_request_seconds = max(0.0, time.perf_counter() - edit_request_started)
-                    edit_input_stats, edit_upload_bytes = image_edit_input_stats(edit_input_paths)
-                    if response is not None and response.status_code < 400:
-                        try:
-                            edit_received_image = bool(extract_image(response.json()))
-                        except Exception:
-                            edit_received_image = False
-                    append_gpt_image_edit_diagnostic(
-                        request_id=edit_idempotency_key,
-                        upstream_request_id=edit_response_request_id,
-                        provider_id=provider.get("id"), model=model,
-                        url=edit_url, image_count=len(edit_input_paths),
-                        image_stats=edit_input_stats, upload_bytes=edit_upload_bytes,
-                        quality=quality or "", size=size, count=1,
-                        duration_seconds=round(edit_request_seconds, 3),
-                        semaphore_wait_seconds=round(edit_wait_seconds, 3),
-                        total_duration_seconds=round(edit_wait_seconds + edit_request_seconds, 3),
-                        http_status=edit_request_status,
-                        error_type=edit_error_type or ("HTTPError" if edit_failed_status else ""),
-                        error=edit_failed_text,
-                        retries=edit_transport_retry_count,
-                        received_image=edit_received_image,
-                        http2=GPT_IMAGE2_EDIT_HTTP2,
-                    )
+                else:
+                    try:
+                        edit_request_started = time.perf_counter()
+                        response = await post_openai_edits(files)
+                    except httpx.HTTPError as exc:
+                        edit_failed_status = -1
+                        edit_error_type = type(exc).__name__
+                        edit_failed_text = gpt_image_2_edit_network_error_detail(exc)
+                        log_net_error("GPT-Image-2 /images/edits 网络错误", exc, edit_url)
+                        response = None
+                    else:
+                        edit_failed_status = response.status_code if response.status_code >= 400 else None
+                        edit_request_status = response.status_code
+                        edit_response_request_id = upstream_request_id(response)
+                        edit_failed_text = (response.text or "").strip()[:500] if response.status_code >= 400 else ""
+                        # 保存状态和请求 ID 后统一进入下面的错误分类分支；否则
+                        # response.raise_for_status() 会把 500/503 重新包装成通用错误。
+                        if response.status_code >= 400:
+                            response = None
+                    finally:
+                        edit_request_seconds = max(0.0, time.perf_counter() - edit_request_started)
+                        edit_input_stats, edit_upload_bytes = image_edit_input_stats(edit_input_paths)
+                        if response is not None and response.status_code < 400:
+                            try:
+                                edit_received_image = bool(extract_image(response.json()))
+                            except Exception:
+                                edit_received_image = False
+                        append_gpt_image_edit_diagnostic(
+                            request_id=edit_idempotency_key,
+                            upstream_request_id=edit_response_request_id,
+                            provider_id=provider.get("id"), model=model,
+                            url=edit_url, image_count=len(edit_input_paths),
+                            image_stats=edit_input_stats, upload_bytes=edit_upload_bytes,
+                            quality=quality or "", size=size, count=1,
+                            duration_seconds=round(edit_request_seconds, 3),
+                            semaphore_wait_seconds=round(edit_wait_seconds, 3),
+                            total_duration_seconds=round(edit_wait_seconds + edit_request_seconds, 3),
+                            http_status=edit_request_status,
+                            error_type=edit_error_type or ("HTTPError" if edit_failed_status else ""),
+                            error=edit_failed_text,
+                            retries=edit_transport_retry_count,
+                            received_image=edit_received_image,
+                            http2=GPT_IMAGE2_EDIT_HTTP2,
+                        )
             finally:
-                if is_gpt2:
+                if is_gpt2 and not api_6789:
                     print(
                         "[image-timing] GPT-Image-2 /images/edits "
                         f"provider={provider.get('id')} model={model} "
@@ -25350,12 +25451,17 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
             if response.status_code >= 400 and (explicitly_rejected or not PAID_REQUEST_SCOPE.get()):
                 if images_api_unsupported(response):
                     response = await post_openai_edits()
-        return await image_task_queries.resolve_submission(
-            response, provider, model,
-            responses_mode=image_request_mode == "openai-responses",
-            decode=extract_image, retrieve=lambda task_id: wait_for_image_task(client, task_id, provider),
-            save_recovery=save_unparsed_image_response,
-        )
+        try:
+            return await image_task_queries.resolve_submission(
+                response, provider, model,
+                responses_mode=image_request_mode == "openai-responses",
+                decode=extract_image, retrieve=lambda task_id: wait_for_image_task(client, task_id, provider),
+                save_recovery=save_unparsed_image_response,
+            )
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            if api_6789:
+                raise client.response_error("decode", "平台响应无法解析", exc) from exc
+            raise
 
 
 def _commerce_analysis_link_images_from_record(item):
@@ -28256,6 +28362,8 @@ def canvas_reference_image_limits(providers):
             protocol = effective_protocol(provider, model)
             if protocol == "gemini-cli" and is_antigravity_cli(gemini_cli_executable()):
                 maximum = min(maximum, 3)
+            elif supports_6789_nano_banana_3(provider, model):
+                maximum = min(maximum, NANO_BANANA_3_REFERENCE_LIMIT)
             elif protocol == "volcengine":
                 maximum = volcengine_images.reference_limit(model, maximum)
             model_limits[model] = min(ONLINE_IMAGE_REFERENCE_MAX, maximum)
@@ -28718,6 +28826,7 @@ async def test_provider_connection(payload: TestConnectionPayload):
     return await provider_discovery.load_models(
         base_url, api_key, protocol, normalize_image_request_mode(payload.image_request_mode),
         apply_locked_recommended_model_rules, verify=True,
+        network_options=image_request_transport.proxy_options(payload.provider_id)[1],
     )
 
 
@@ -28746,8 +28855,9 @@ async def check_image_network(provider_id: str):
             if not key:
                 status, code = "error", "missing_key"
             else:
-                async with httpx.AsyncClient(timeout=7) as client:
-                    proxy_route = network_diagnostics.request_proxy(client, url)
+                mode, _ = image_request_transport.proxy_options(provider["id"])
+                async with provider_image_client(provider, timeout=7) as client:
+                    proxy_route = "proxy" if mode == "proxy" else network_diagnostics.request_proxy(client, url)
                     response = await asyncio.wait_for(client.get(url, headers=provider_discovery.request_headers(key, protocol)), 9)
                 if response.status_code in {404, 405}:
                     status, code = "unknown", "models_unavailable"
@@ -28762,8 +28872,9 @@ async def check_image_network(provider_id: str):
         status, code = "error", network_diagnostics.error_code(exc)
     except ValueError:
         status, code = "error", "invalid_response"
-    if status != "unknown" or "provider" not in network_diagnostics.image_status(provider["id"])["checks"]:
-        network_diagnostics.record_image_check(provider["id"], "provider", status, code, url=url, started=started, proxy_route=proxy_route, probe=True)
+    stage = "provider_probe" if is_6789_provider(provider) else "provider"
+    if stage == "provider_probe" or status != "unknown" or "provider" not in network_diagnostics.image_status(provider["id"])["checks"]:
+        network_diagnostics.record_image_check(provider["id"], stage, status, code, url=url, started=started, proxy_route=proxy_route, probe=True)
     return network_diagnostics.image_status(provider["id"])
 
 
@@ -28780,7 +28891,10 @@ async def compare_image_network(provider_id: str, target: Literal["provider", "d
     origin = network_diagnostics.http_origin(address)
     if not origin:
         raise HTTPException(400, "此平台没有可对照的 HTTP 地址。")
-    return await network_diagnostics.compare_proxy_routes(origin)
+    configured = None
+    if target == "provider":
+        _, configured = image_request_transport.proxy_options(provider["id"])
+    return await network_diagnostics.compare_proxy_routes(origin, configured)
 
 
 @app.post("/api/providers/probe-async")
@@ -28817,7 +28931,8 @@ async def probe_async_endpoint(payload: TestConnectionPayload):
         raise HTTPException(502, str(exc)[:300]) from exc
 
 
-async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai"):
+async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai",
+                                     *, provider_id: str = ""):
     """从上游模型列表端点拉取模型，并按名称做轻量分类。"""
     protocol = protocol if protocol in SUPPORTED_PROVIDER_PROTOCOLS else "openai"
     if protocol == "codex":
@@ -28846,6 +28961,7 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
     return await provider_discovery.load_models(
         base_url, api_key, protocol, normalize_image_request_mode(image_request_mode),
         apply_locked_recommended_model_rules,
+        network_options=image_request_transport.proxy_options(provider_id)[1],
     )
 
 
@@ -28968,7 +29084,9 @@ async def fetch_upstream_models_from_payload(payload: TestConnectionPayload, res
     response.headers["Pragma"] = "no-cache"
     protocol = protocol_from_payload(payload)
     api_key = api_key_from_payload(payload, protocol)
-    result = await fetch_models_from_upstream(payload.base_url, api_key, protocol, payload.image_request_mode)
+    result = await fetch_models_from_upstream(
+        payload.base_url, api_key, protocol, payload.image_request_mode, provider_id=payload.provider_id,
+    )
     # 拉取成功说明站点可达，顺便把平台图标缓存下来，列表里立刻能显示品牌图标。
     await prefetch_provider_icon(payload.base_url, payload.name)
     return result
@@ -28987,7 +29105,10 @@ async def fetch_upstream_models(provider_id: str, response: Response):
                else provider_env_key_value(provider["id"]))
     if not api_key:
         raise HTTPException(status_code=400, detail=f"{provider.get('name') or provider_id} 未配置 API Key")
-    result = await fetch_models_from_upstream(provider.get("base_url") or "", api_key, provider_protocol(provider), provider.get("image_request_mode") or "openai")
+    result = await fetch_models_from_upstream(
+        provider.get("base_url") or "", api_key, provider_protocol(provider),
+        provider.get("image_request_mode") or "openai", provider_id=provider["id"],
+    )
     await prefetch_provider_icon(provider.get("base_url") or "", provider.get("name") or "")
     return result
 
@@ -29202,7 +29323,7 @@ def finish_product_fidelity(context, url):
     return composed_url, meta
 
 
-def fit_image_result_to_size(result, output_size, *, require_source_aspect=False):
+def fit_image_result_to_size(result, output_size, *, require_source_aspect=False, provider_name="上游平台"):
     target = parse_size_pair(output_size)
     if not all(target):
         return result
@@ -29228,7 +29349,7 @@ def fit_image_result_to_size(result, output_size, *, require_source_aspect=False
                         if wrong_orientation or abs(width / height - target_ratio) > target_ratio * 0.03:
                             error = HTTPException(
                                 status_code=502,
-                                detail=f"SoonStudio 返回 {width} × {height}，与所选 {target_width} × {target_height} 画幅不符。"
+                                detail=f"{provider_name} 返回 {width} × {height}，与所选 {target_width} × {target_height} 画幅不符。"
                                        "请重新生成，或切换到能指定输出画幅的模型。",
                             )
                             error.upstream_terminal_error = True
@@ -29249,16 +29370,19 @@ def fit_image_result_to_size(result, output_size, *, require_source_aspect=False
     return result
 
 
-async def protect_recovered_product_result(result, recovery_id="", *, partial=False):
+async def protect_recovered_product_result(result, recovery_id="", *, partial=False, seedream_output_size=""):
     with CANVAS_TASK_LOCK:
         task = next((dict(task) for task in CANVAS_TASKS.values()
                      if task.get('provider_id') == result.get('provider_id')
                      and ((recovery_id and task.get('recovery_id') == recovery_id)
                           or (result.get('task_id') and result.get('task_id') in [task.get('upstream_task_id'), *(task.get('upstream_task_ids') or [])]))), None)
     request = (task or {}).get('request') or {}
-    output_size = request.get("output_size")
-    if request.get("require_source_aspect") and output_size:
-        return await asyncio.to_thread(fit_image_result_to_size, result, output_size, require_source_aspect=True)
+    output_size = seedream_output_size or request.get("output_size")
+    if output_size and (seedream_output_size or request.get("require_source_aspect")):
+        return await asyncio.to_thread(
+            fit_image_result_to_size, result, output_size, require_source_aspect=True,
+            provider_name=result.get("provider_name") or result.get("provider_id") or "上游平台",
+        )
     if partial:
         return result
     if request.get('product_retouch'):
@@ -29330,9 +29454,9 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
             scale = round(edge / width)
             requested_size = f'{width * scale}x{height * scale}'
     else:
-        image_params = resolve_image_generation_params(payload.size, payload.resolution, payload.aspect_ratio, model)
-        requested_size = snap_size_to_multiple(image_params["size"], 16)
-        seedream_output_size = soonstudio_seedream_v55_output_size(payload, provider, model, image_params["size"])
+        image_params = resolve_image_generation_params(payload.size, payload.resolution, payload.aspect_ratio, model, provider=provider)
+        requested_size = image_params["size"] if image_params["resolution"] == "8k" else snap_size_to_multiple(image_params["size"], 16)
+        seedream_output_size = seedream_v55_output_size(payload, provider, model, image_params["size"])
         output_size = output_size or seedream_output_size
     resolved_size = requested_size
     if (
@@ -29428,8 +29552,9 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
                     **({"output_format": payload.output_format} if payload.output_format else {}),
                 )
             upstream_task_id = extract_task_id(raw_item) if isinstance(raw_item, dict) else None
-            network_diagnostics.record_image_check(provider["id"], "provider", "ok", "generation_ok",
-                                                   url=provider.get("base_url"), started=started)
+            if not is_6789_provider(provider):
+                network_diagnostics.record_image_check(provider["id"], "provider", "ok", "generation_ok",
+                                                       url=provider.get("base_url"), started=started)
             if not upstream_task_id and not IMAGE_QUERY_OBSERVED.get():
                 network_diagnostics.record_image_check(provider["id"], "query", "skipped", "sync_result")
             if upstream_task_id and callable(task_update_callback):
@@ -29471,7 +29596,9 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
                     local_items.append(local_item)
             delivery_error = None
             if missing:
-                recovery_id = retain_failed_image_results(provider["id"], model, upstream_task_id, missing)
+                recovery_id = retain_failed_image_results(
+                    provider["id"], model, upstream_task_id, missing, seedream_output_size=seedream_output_size,
+                )
                 delivery_error = image_delivery_failure(recovery_id, len(local_urls), len(image_items))
                 delivery_error.upstream_task_id = upstream_task_id
                 if not local_urls:
@@ -29482,6 +29609,7 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
                 fitted = await asyncio.to_thread(
                     fit_image_result_to_size, {"images": local_urls, "image_items": local_items},
                     seedream_output_size, require_source_aspect=True,
+                    provider_name=provider.get("name") or provider["id"],
                 )
                 local_urls, local_items = fitted["images"], fitted["image_items"]
             if fidelity_context:
@@ -29509,7 +29637,7 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
     failures = [item for item in generated if isinstance(item, Exception)]
     generated = [item for item in generated if not isinstance(item, Exception)]
     if failures and not generated:
-        exc = failures[0]
+        exc = next((item for item in failures if getattr(item, "submission_outcome", "") == "UNKNOWN"), failures[0])
         if isinstance(exc, httpx.HTTPStatusError):
             log_net_error(f"生图 HTTP状态错误 provider={provider.get('id')} model={model} size={request_size}", exc)
             text = exc.response.text or ''
@@ -29586,6 +29714,8 @@ async def build_online_image_result(payload: OnlineImageRequest, history_source=
             {
                 "error": str(getattr(item, "detail", None) or item)[:500],
                 "upstream_task_id": getattr(item, "upstream_task_id", "") or extract_task_id_from_text(str(item)),
+                **({"submission_outcome": item.submission_outcome, "request_id": item.request_id}
+                   if isinstance(item, image_request_transport.SubmissionError) else {}),
                 **({
                     "recovery_id": item.recovery_id,
                     "missing_count": getattr(item, "missing_count", 1),
@@ -29647,7 +29777,7 @@ async def query_image_task(payload: ImageTaskQueryRequest):
     ) if is_soonstudio_provider(provider) else ""
     binding_token = IMAGE_TASK_BINDING_ID.set(binding_id)
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        async with provider_image_client(provider, timeout=timeout, follow_redirects=True) as client:
             raw = await fetch_image_task_payload(client, task_id, provider)
     except httpx.HTTPStatusError as exc:
         log_net_error(f"查询生图任务 HTTP状态错误 provider={provider.get('id')} task_id={task_id}", exc)
@@ -29774,7 +29904,7 @@ async def refresh_recovery_image_addresses(provider_id, task_id):
         binding_id = await asyncio.to_thread(_find_canvas_task_by_upstream_task_id, task_id, provider_id) if is_soonstudio_provider(provider) else ""
         token = IMAGE_TASK_BINDING_ID.set(binding_id)
         try:
-            async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
+            async with provider_image_client(provider, timeout=8, follow_redirects=True) as client:
                 payload = await asyncio.wait_for(fetch_image_task_payload(client, task_id, provider), 10)
             return image_task_queries.inspect(payload).images
         finally:
@@ -29811,6 +29941,7 @@ async def recover_image_result(recovery_id, history_source, project_id):
     provider_id = record.get("provider_id") or ""
     task_id = record.get("task_id") or ""
     slots = raw.get("recovery_slots") if isinstance(raw, dict) else None
+    seedream_output_size = raw.get("seedream_output_size", "") if isinstance(slots, list) else ""
     if not isinstance(slots, list) or len(slots) != len(image_items):
         slots = list(range(1, len(image_items) + 1))
     progress = await asyncio.to_thread(read_image_recovery_progress, recovery_id)
@@ -29872,7 +30003,9 @@ async def recover_image_result(recovery_id, history_source, project_id):
         },
         "recovered_without_generation": True,
     }
-    result = await protect_recovered_product_result(result, recovery_id, partial=bool(missing))
+    result = await protect_recovered_product_result(
+        result, recovery_id, partial=bool(missing), seedream_output_size=seedream_output_size,
+    )
     if missing:
         result["partial_failures"] = [{
             "error": image_delivery_failure(recovery_id, len(saved), len(slots)).detail,
@@ -29967,8 +30100,15 @@ async def _run_canvas_image_task(task_id: str, payload: OnlineImageRequest):
             with CANVAS_TASK_LOCK:
                 upstream_task_id = (CANVAS_TASKS.get(task_id) or {}).get("upstream_task_id", "")
         recovery_id = getattr(exc, "recovery_id", "")
+        submission = exc if isinstance(exc, image_request_transport.SubmissionError) else None
         update_canvas_task(task_id, {
-            "status": "failed",
+            "status": "unknown" if submission and submission.submission_outcome == "UNKNOWN" else "failed",
+            **({
+                "submission_outcome": submission.submission_outcome,
+                "request_id": submission.request_id,
+                "upstream_request_id": submission.upstream_request_id,
+                "response_phase": submission.phase,
+            } if submission else {}),
             "error": str(detail),
             "status_code": status_code,
             "upstream_task_id": upstream_task_id,
@@ -29984,11 +30124,13 @@ async def run_canvas_image_task(task_id: str, payload: OnlineImageRequest):
     from multi_agent_runtime import PAID_REQUEST_SCOPE
     paid_scope = PAID_REQUEST_SCOPE.set(bool(getattr(payload, "multi_agent_action_id", "")))
     token = CANVAS_IMAGE_BATCH_CONCURRENCY.set(payload.canvas_batch_concurrency)
+    canvas_token = IMAGE_TASK_CANVAS_ID.set(task_id)
     try:
         with CANVAS_TASK_LOCK:
             if (CANVAS_TASKS.get(task_id) or {}).get("status") == "cancelled":
                 return
-        semaphore = canvas_image_task_semaphore()
+        # 6789API waits in its own POST queue without occupying other platforms' slots.
+        semaphore = None if is_6789_provider(get_api_provider(payload.provider_id)) else canvas_image_task_semaphore()
         if semaphore is None:
             await _run_canvas_image_task(task_id, payload)
             return
@@ -29998,6 +30140,7 @@ async def run_canvas_image_task(task_id: str, payload: OnlineImageRequest):
                     return
             await _run_canvas_image_task(task_id, payload)
     finally:
+        IMAGE_TASK_CANVAS_ID.reset(canvas_token)
         CANVAS_IMAGE_BATCH_CONCURRENCY.reset(token)
         PAID_REQUEST_SCOPE.reset(paid_scope)
 
@@ -30028,17 +30171,15 @@ async def create_canvas_image_task(payload: OnlineImageRequest):
         retouch_ratio = await prepare_product_retouch(payload, preflight=True)
     task_id = f"canvas_img_{uuid.uuid4().hex}"
     if payload.resolution and payload.output_format != "gif" and not (payload.product_retouch and not retouch_ratio):
-        model = payload.model
-        if not model:
-            provider = get_api_provider(payload.provider_id)
-            model = (provider.get("image_models") or [IMAGE_MODEL])[0]
-        payload = payload.model_copy(update=resolve_image_generation_params(
-            payload.size, payload.resolution, payload.aspect_ratio, model))
-    seedream_output_size = ""
-    if not payload.model or soonstudio_seedream_variant(payload.model) == "v5.5":
         provider = get_api_provider(payload.provider_id)
         model = payload.model or (provider.get("image_models") or [IMAGE_MODEL])[0]
-        seedream_output_size = soonstudio_seedream_v55_output_size(payload, provider, model, payload.size)
+        payload = payload.model_copy(update=resolve_image_generation_params(
+            payload.size, payload.resolution, payload.aspect_ratio, model, provider=provider))
+    seedream_output_size = ""
+    if not payload.model or volcengine_images.is_seedream_55(payload.model) or soonstudio_seedream_variant(payload.model) == "v5.5":
+        provider = get_api_provider(payload.provider_id)
+        model = payload.model or (provider.get("image_models") or [IMAGE_MODEL])[0]
+        seedream_output_size = seedream_v55_output_size(payload, provider, model, payload.size)
         if seedream_output_size:
             # 保存目标尺寸，查询原上游任务取回图片时也能按同一尺寸交付。
             payload = payload.model_copy(update={"output_size": seedream_output_size})
@@ -33707,6 +33848,19 @@ async def create_canvas_share(canvas_id: str, payload: CanvasShareCreateRequest,
         expires_minutes = 0
     if expires_minutes < 15 or expires_minutes > 7 * 24 * 60:
         raise HTTPException(status_code=400, detail="有效期需在 15 分钟到 7 天之间")
+    lan_base = ""
+    if mode == "lan":
+        port = (request.scope.get("server") or (None, None))[1] or request.url.port or 3000
+        try:
+            lan_base = await _start_canvas_lan_gateway(port)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    else:
+        try:
+            async with CANVAS_SHARE_TUNNEL_OPERATION_LOCK:
+                await _start_canvas_share_tunnel()
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=str(exc)[:400]) from exc
     token = secrets.token_urlsafe(CANVAS_SHARE_TOKEN_BYTES)
     record = {
         "id": f"share_{uuid.uuid4().hex[:20]}",
@@ -33727,14 +33881,8 @@ async def create_canvas_share(canvas_id: str, payload: CanvasShareCreateRequest,
         records = [item for item in records if _share_is_active(item) or int(item.get("revoked_at") or 0) > now_ms() - 7 * 24 * 60 * 60 * 1000]
         records.append(record)
         _write_canvas_shares_unlocked(records)
-    if mode == "internet":
-        try:
-            _start_canvas_share_tunnel()
-        except Exception as exc:
-            _remove_canvas_share(record["id"])
-            raise HTTPException(status_code=503, detail=str(exc)[:400]) from exc
     return {
-        "share": _canvas_share_public_record(record, request, token),
+        "share": _canvas_share_public_record(record, token, lan_base),
         "message": "分享链接已创建；分享者软件保持运行即可继续协作。",
     }
 
@@ -33748,7 +33896,7 @@ async def list_canvas_shares(canvas_id: str, request: Request):
     load_canvas(canvas_id)
     with CANVAS_SHARE_LOCK:
         records = [dict(item) for item in _read_canvas_shares_unlocked() if str(item.get("canvas_id") or "") == canvas_id and _share_is_active(item)]
-    return {"shares": [_canvas_share_public_record(item, request) for item in records]}
+    return {"shares": [_canvas_share_public_record(item) for item in records]}
 
 
 @app.post("/api/canvas-shares/{share_id}/revoke")
@@ -33766,8 +33914,10 @@ async def revoke_canvas_share(share_id: str, request: Request):
         raise HTTPException(status_code=404, detail="分享链接不存在")
     if not _remove_canvas_share(share_id):
         raise HTTPException(status_code=404, detail="分享链接已经停止")
-    if str(target.get("mode") or "") == "internet" and not _canvas_share_has_internet_records():
-        stop_canvas_share_services()
+    if str(target.get("mode") or "") == "internet":
+        async with CANVAS_SHARE_TUNNEL_OPERATION_LOCK:
+            if not _canvas_share_has_active_records("internet"):
+                await _stop_canvas_share_tunnel()
     return {"ok": True, "share_id": share_id}
 
 @app.get("/api/canvases")
@@ -40921,5 +41071,5 @@ if __name__ == "__main__":
     if port != preferred_port:
         print(f"Preferred port {preferred_port} is unavailable; using {port}.")
 
-    uvicorn.run(app, host="127.0.0.1", port=port,
-                ws_ping_interval=None, ws_ping_timeout=None)
+    app.state.canvas_local_port = port
+    uvicorn.run(app, host="127.0.0.1", port=port, **CANVAS_WEBSOCKET_OPTIONS)

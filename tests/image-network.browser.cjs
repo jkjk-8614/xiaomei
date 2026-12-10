@@ -58,15 +58,15 @@ test('network panel shows delivery failure and verifies a stored image before tu
     await panel.getByText('检测到故障。请查看失败的步骤。').waitFor();
     assert.equal(await panel.getByText('结果取图').locator('..').locator('[data-state=error]').count(), 1);
     await panel.getByRole('button', {name:'代理对照'}).click();
-    await panel.getByText(/请优先检查代理节点/).waitFor();
+    await panel.getByText(/HTTP 客户端直连 可达/).waitFor();
     assert.ok(requests.includes('POST /api/image-network/one/compare?target=download'));
     await panel.getByRole('button', {name:'复制诊断'}).click();
     await panel.getByText('已复制诊断。').waitFor();
-    assert.equal(await panel.getByText(/请优先检查代理节点/).isVisible(), true);
+    assert.equal(await panel.getByText(/HTTP 客户端直连 可达/).isVisible(), true);
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), new RegExp(recoveryId));
     await panel.getByRole('combobox').selectOption('two');
     await panel.getByText('等待检测或实际收图结果').waitFor();
-    assert.equal(await panel.getByText(/主动检测不消耗额度/).isVisible(), true);
+    assert.equal(await panel.getByText(/不消耗生图额度/).isVisible(), true);
     assert.equal(await panel.getByText(recoveryId, {exact:false}).count(), 0);
     deliveryFailed = false;
     await panel.getByRole('combobox').selectOption('one');
@@ -163,4 +163,42 @@ test('commerce failure card retries delivery through the existing record', {time
     assert.deepEqual(writes.filter(url => /canvas-image-tasks|online-image|image-result-recovery/.test(url)), [
         '/api/canvas-image-tasks', '/api/image-result-recovery/img-fixture',
     ]);
+});
+
+test('commerce shows the 6789API unknown result without submitting again', {timeout:30000}, async t => {
+    const browser = await chromium.launch({channel:'msedge', headless:true});
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width:1440, height:900}});
+    page.setDefaultTimeout(6000);
+    const writes = [];
+    await page.addInitScript(() => localStorage.setItem('xiaomei_commerce_preferences_v1', JSON.stringify({
+        values:{batch:{prompt:'测试图片', count:1}},
+    })));
+    await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname.startsWith('/static/')) {
+            const file = path.join(root, decodeURIComponent(url.pathname));
+            return fs.existsSync(file) ? route.fulfill({path:file}) : route.fulfill({status:404});
+        }
+        if (url.pathname === '/api/config') return route.fulfill({json:{api_providers:[
+            {id:'api-6789', name:'6789API', enabled:true, has_key:true, image_models:['fixture-image']},
+        ]}});
+        if (route.request().method() === 'POST' && /canvas-image-tasks|online-image/.test(url.pathname)) {
+            writes.push(url.pathname);
+        }
+        if (url.pathname === '/api/canvas-image-tasks') return route.fulfill({json:{task_id:'fixture-6789'}});
+        if (url.pathname === '/api/canvas-image-tasks/fixture-6789') return route.fulfill({json:{
+            status:'unknown', submission_outcome:'UNKNOWN',
+            error:'6789API 生图结果未知（UNKNOWN）。平台可能已处理并扣费，请先在平台后台核对。请求编号 xiaomei-fixture。',
+        }});
+        return route.fulfill({json:{skills:[], categories:[], libraries:[], items:[], workflows:[], batches:[]}});
+    });
+    await page.goto(origin + '/static/commerce.html?workflow=batch');
+    await page.getByText('6789API', {exact:true}).first().waitFor({state:'attached'});
+    await page.locator('#generateBtn').click();
+    const task = page.locator('.task-card');
+    await task.getByText('结果未知', {exact:true}).waitFor();
+    await task.getByText(/平台可能已处理并扣费.*xiaomei-fixture/).waitFor();
+    assert.deepEqual(writes, ['/api/canvas-image-tasks']);
 });

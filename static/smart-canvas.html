@@ -10,17 +10,17 @@
     <script src="/static/js/xiaomei-shell-kernel.js?v=1.0.21.1795425156&folder-media-merge=1"></script>
     <script src="/static/js/theme.js?v=1.0.21.1794196667"></script>
     <script src="/static/js/xiaomei-touch-input.js?v=1.0.21.1794542393"></script>
-    <script src="/static/js/i18n.js?v=1.0.21.1796301449&image-content-block=1&crop-status=1&batch-settings=2026.11.04.1&prompt-find=2026.10.24.4&detail-stitch=2026.10.17.6&upload-documents=2026.10.14.1&document-images=2026.10.14.1&prompt-layout=2026.10.15.1&alt-copy=2026.10.28.4&text-stack=2026.10.21.2&commerce-plan-hint=2026.11.02.1&asset-sort=1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1&image-compress=3"></script>
+    <script src="/static/js/i18n.js?v=1.0.21.1796352322&image-content-block=1&crop-status=1&batch-settings=2026.11.04.1&prompt-find=2026.10.24.4&detail-stitch=2026.10.17.6&upload-documents=2026.10.14.1&document-images=2026.10.14.1&prompt-layout=2026.10.15.1&alt-copy=2026.10.28.4&text-stack=2026.10.21.2&commerce-plan-hint=2026.11.02.1&asset-sort=1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1&image-compress=4&image-editor-ux=2&outpaint-ux=1"></script>
     <link rel="stylesheet" href="/static/css/theme.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/canvas-editor-common.css?v=1.0.21.1794542393">
-<link rel="stylesheet" href="/static/css/smart-canvas.css?v=1.0.21.1796303259&create-menu-compact=2026.11.23.1&network-signal=1&image-reverse=2026.11.23.5&crop-status=1&v=1.0.21&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&compare-preview=2026.11.04.1&workflow-params=1&asset-sort=2&integrated=1&image-delivery-recovery=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&adaptive-grid-resize=2026.11.26.1&asset-panel-ux=2026.12.02.1&image-file-size=1&image-compress=3&result-badges=2">
+<link rel="stylesheet" href="/static/css/smart-canvas.css?v=1.0.21.1796699096&create-menu-compact=2026.11.23.1&network-signal=1&image-reverse=2026.11.23.5&crop-status=1&v=1.0.21&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&compare-preview=2026.11.04.1&workflow-params=1&asset-sort=2&integrated=1&image-delivery-recovery=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&adaptive-grid-resize=2026.11.26.1&asset-panel-ux=2026.12.02.1&image-file-size=1&image-compress=3&result-badges=2&image-editor-ux=3&outpaint-ux=1&collab-visibility=1">
 <link rel="stylesheet" href="/static/css/smart-canvas-replica.css?v=1.0.21.1795483790&node-layout=11&copy-editor=3&template-elements=3&product-details=1&pixel-size=1&combination=3&copy-modes=2&replica-secondary=2&replica-progress=1">
 <link rel="stylesheet" href="/static/css/smart-canvas-sku.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/smart-expert-workflow.css?v=1.0.21.1794192428">
     <link rel="stylesheet" href="/static/css/canvas-folder-batch.css?v=1.0.21.1789432724">
     <script src="/static/js/background-removal-bridge.js?v=1.0.21.1789009721"></script>
     <link rel="stylesheet" href="/static/vendor/fluent/tokens.css?v=1.0.21.1790178173">
-    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1796204718&agent-model-picker=2026.09.28.1&reference-layout=2026.10.19.1&skill-manager=2026.10.19.1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1&image-compress=3">
+    <link rel="stylesheet" href="/static/css/fluent-ui.css?v=1.0.21.1796372308&agent-model-picker=2026.09.28.1&reference-layout=2026.10.19.1&skill-manager=2026.10.19.1&prompt-shortcut=1&asset-panel-ux=2026.12.02.1&image-compress=3&image-editor-ux=2&outpaint-ux=1">
     <link rel="stylesheet" href="/static/css/smart-canvas-agent.css?v=1.0.21.1795417980&dark-model-picker=2026.10.12.2&dark-agent-contrast=2026.10.12.6&reference-picker=2026.10.19.2&agent-ui-polish=2026.10.27.2&prompt-shortcut=1">
     <link rel="stylesheet" href="/static/css/project-agent.css?v=1.0.21.1794192428&memory-layout=2026.10.19.1">
     <link rel="stylesheet" href="/static/css/canvas-multi-agent.css?v=1.0.21.1794192428">
@@ -714,24 +714,27 @@
                         <div id="imageEditTitle" class="image-edit-title" data-i18n="canvas.editImage">编辑图片</div>
                         <div id="imageEditSub" class="image-edit-sub" data-i18n="canvas.editImageSub">选择裁剪、遮罩或画笔模式</div>
                     </div>
-                    <div class="image-edit-mode">
+                    <div class="image-edit-mode" role="tablist" aria-label="图片编辑模式">
                         <button type="button" data-image-edit-mode="preview" class="active"><i data-lucide="eye" class="w-3.5 h-3.5"></i><span data-i18n="smart.modePreview">预览</span></button>
+                        <span class="image-edit-mode-sep" aria-hidden="true"></span>
                         <button type="button" data-image-edit-mode="crop"><i data-lucide="crop" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeCrop">裁剪</span></button>
                         <button type="button" data-image-edit-mode="outpaint"><i data-lucide="expand" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeOutpaint">扩图</span></button>
+                        <button type="button" data-image-edit-mode="grid"><i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeGrid">宫格切分</span></button>
+                        <span class="image-edit-mode-sep" aria-hidden="true"></span>
                         <button type="button" data-image-edit-mode="mask"><i data-lucide="eraser" class="w-3.5 h-3.5"></i><span>抹除</span></button>
                         <button type="button" data-image-edit-mode="protection-mask"><i data-lucide="scan" class="w-3.5 h-3.5"></i><span>蒙版</span></button>
-                        <button type="button" data-image-edit-mode="ocr"><i data-lucide="scan-text" class="w-3.5 h-3.5"></i><span>OCR 改字</span></button>
                         <button type="button" data-image-edit-mode="brush"><i data-lucide="paintbrush" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeBrush">画笔</span></button>
-                        <button type="button" data-image-edit-mode="local-repair"><i data-lucide="wand-sparkles" class="w-3.5 h-3.5"></i><span>局部修复</span></button>
+                        <span class="image-edit-mode-sep" aria-hidden="true"></span>
+                        <button type="button" data-image-edit-mode="ocr"><i data-lucide="scan-text" class="w-3.5 h-3.5"></i><span>OCR 改字</span></button>
+                        <button type="button" data-image-edit-mode="local-repair"><i data-lucide="scan-line" class="w-3.5 h-3.5"></i><span>局部修复</span></button>
                         <button type="button" data-image-edit-mode="smart-edit"><i data-lucide="wand-sparkles" class="w-3.5 h-3.5"></i><span>智能改图</span></button>
-                        <button type="button" data-image-edit-mode="grid"><i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeGrid">宫格切分</span></button>
                     </div>
                     <div class="ocr-workspace-meta" aria-live="polite">
                         <span id="ocrWorkspaceName">image.png</span>
                         <span>文字区域</span>
                     </div>
                     <div id="outpaintHeadActions" class="outpaint-head-actions" aria-label="扩图快捷操作">
-                        <button type="button" data-outpaint-action="download" title="下载原图"><i data-lucide="download"></i><span>下载</span></button>
+                        <button type="button" data-outpaint-action="download" title="下载原图"><i data-lucide="download" aria-hidden="true"></i><span>下载原图</span></button>
                     </div>
                     <button class="preview-icon-btn" type="button" onclick="closeImageEditor()" title="关闭" data-i18n-title="common.close"><i data-lucide="x" class="w-4 h-4"></i></button>
                 </div>
@@ -746,6 +749,49 @@
                     <button class="crop-ratio-btn" type="button" data-crop-ratio="9:16">9:16</button>
                     <button class="crop-ratio-btn" type="button" data-crop-ratio="3:2">3:2</button>
                     <button class="crop-ratio-btn" type="button" data-crop-ratio="2:3">2:3</button>
+                </div>
+                <div id="imageOutpaintTools" class="image-edit-tools image-outpaint-tools" role="toolbar" aria-label="扩图画布构图工具">
+                    <div class="outpaint-toolbar-group">
+                        <div id="outpaintSizeControl" class="outpaint-popover-control outpaint-size-control">
+                            <button id="outpaintAutoBtn" class="outpaint-tool-btn outpaint-size-trigger" type="button" title="选择目标画布比例" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintSizeMenu">
+                                <i data-lucide="proportions" aria-hidden="true"></i>
+                                <span class="outpaint-ctrl-k">比例</span>
+                                <strong id="outpaintRatioLabel" class="outpaint-ctrl-v">自适应</strong>
+                                <i data-lucide="chevron-down" class="outpaint-caret" aria-hidden="true"></i>
+                            </button>
+                            <div id="outpaintSizeMenu" class="outpaint-popover-menu outpaint-size-menu" role="menu" aria-label="扩图比例">
+                                <section class="outpaint-menu-section">
+                                    <div class="outpaint-menu-head">
+                                        <span class="outpaint-menu-title">目标画布比例</span>
+                                        <span class="outpaint-menu-note">选择后自动锁定拖拽宽高比</span>
+                                    </div>
+                                    <div id="outpaintRatioOptions" class="outpaint-ratio-options" role="listbox" aria-label="扩图比例"></div>
+                                </section>
+                            </div>
+                        </div>
+                        <span class="edit-tool-sep" aria-hidden="true"></span>
+                        <div class="outpaint-scale-wrap">
+                            <span class="outpaint-toolbar-label">倍数</span>
+                            <div class="outpaint-scale-group" role="group" aria-label="快捷扩图倍数">
+                                <button type="button" class="outpaint-scale-btn" data-outpaint-scale="1.5" aria-pressed="true">1.5×</button>
+                                <button type="button" class="outpaint-scale-btn" data-outpaint-scale="2" aria-pressed="false">2×</button>
+                                <button type="button" class="outpaint-scale-btn" data-outpaint-scale="3" aria-pressed="false">3×</button>
+                            </div>
+                        </div>
+                        <span class="edit-tool-sep" aria-hidden="true"></span>
+                        <button id="outpaintCenterBtn" class="outpaint-tool-btn" type="button" title="保持当前扩展范围，将原图居中对齐">
+                            <i data-lucide="align-center-horizontal" aria-hidden="true"></i><span>居中原图</span>
+                        </button>
+                        <button id="outpaintResetBtn" class="outpaint-tool-btn" type="button" title="按当前比例与倍数重置范围，并居中原图">
+                            <i data-lucide="rotate-ccw" aria-hidden="true"></i><span>重置范围</span>
+                        </button>
+                    </div>
+                    <div id="outpaintSpecsGroup" class="outpaint-specs-group" aria-live="polite">
+                        <span id="outpaintDimsReadout" class="outpaint-dims-readout" title="原图尺寸与当前预计输出尺寸"></span>
+                        <button id="outpaintWarningBadge" class="outpaint-warning-badge" type="button" hidden title="当前自动分辨率输出超出 4K 建议范围，点击切换为 4K 输出">
+                            <i data-lucide="alert-triangle" aria-hidden="true"></i><span id="outpaintWarningText">超 4K · 切至 4K</span>
+                        </button>
+                    </div>
                 </div>
                 <div id="imagePreviewTools" class="image-edit-tools">
                     <span id="previewMetaHint" class="image-edit-sub" style="margin-left:auto"></span>
@@ -772,12 +818,35 @@
                         </div>
                     </div>
                 </div>
-                <div id="imageMaskTools" class="image-edit-tools">
-                    <label><span data-i18n="canvas.brushSize">笔刷</span> <input id="maskBrushSize" type="range" min="4" max="160" value="42"></label>
-                    <button id="maskUndoBtn" class="image-edit-btn secondary" type="button" onclick="undoEditDrawing()" title="撤销"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
-                    <button id="maskRedoBtn" class="image-edit-btn secondary" type="button" onclick="redoEditDrawing()" title="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" onclick="clearEditDrawing()"><i data-lucide="eraser" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
-                    <span id="imageMaskHint" class="image-edit-sub">涂抹要抹除的区域，应用后生成清理结果</span>
+                <div id="imageMaskTools" class="image-edit-tools image-mask-tools">
+                    <div class="edit-tool-seg" role="group" aria-label="涂抹工具">
+                        <button type="button" class="edit-seg-btn active" data-mask-tool="free" aria-pressed="true" onclick="setMaskTool('free')" title="涂抹区域 (B)"><i data-lucide="brush"></i><span data-i18n="smart.maskToolPaint">涂抹</span></button>
+                        <button type="button" class="edit-seg-btn" data-mask-tool="eraser" aria-pressed="false" onclick="setMaskTool('eraser')" title="擦除修边 (E)"><i data-lucide="eraser"></i><span data-i18n="smart.maskToolErase">擦除</span></button>
+                    </div>
+                    <span class="edit-tool-sep" aria-hidden="true"></span>
+                    <div class="edit-brush-control">
+                        <label for="maskBrushSize" class="edit-brush-slider-label">
+                            <span data-i18n="canvas.brushSize">笔刷</span>
+                            <span class="edit-brush-dot-wrap" aria-hidden="true"><span id="maskBrushDot" class="edit-brush-dot"></span></span>
+                            <input id="maskBrushSize" class="edit-range-slider" type="range" min="4" max="160" value="42">
+                            <span id="maskBrushSizeValue" class="edit-size-readout">42 px</span>
+                        </label>
+                        <div class="edit-size-presets" role="group" aria-label="笔刷大小预设">
+                            <button type="button" class="edit-size-preset" data-mask-size="16" onclick="setMaskBrushSize(16)" title="细笔刷 (16px)" data-i18n="smart.brushPresetSmall">细</button>
+                            <button type="button" class="edit-size-preset active" data-mask-size="42" onclick="setMaskBrushSize(42)" title="中笔刷 (42px)" data-i18n="smart.brushPresetMedium">中</button>
+                            <button type="button" class="edit-size-preset" data-mask-size="96" onclick="setMaskBrushSize(96)" title="粗笔刷 (96px)" data-i18n="smart.brushPresetLarge">粗</button>
+                        </div>
+                    </div>
+                    <span class="edit-tool-sep" aria-hidden="true"></span>
+                    <div class="edit-history-group" role="group" aria-label="编辑历史">
+                        <button id="maskUndoBtn" class="image-edit-btn secondary edit-icon-btn" type="button" onclick="undoEditDrawing()" title="撤销 (Ctrl+Z)" aria-label="撤销"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
+                        <button id="maskRedoBtn" class="image-edit-btn secondary edit-icon-btn" type="button" onclick="redoEditDrawing()" title="恢复 (Ctrl+Shift+Z)" aria-label="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
+                        <button id="maskClearBtn" class="image-edit-btn secondary edit-clear-btn" type="button" onclick="clearEditDrawing()" title="清空全部涂抹"><i data-lucide="trash-2" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
+                    </div>
+                    <div id="imageMaskStatus" class="edit-mask-status" role="status" aria-live="polite">
+                        <span class="edit-mask-status-dot" aria-hidden="true"></span>
+                        <span id="imageMaskHint" class="image-edit-sub">在图片上涂抹需要抹除的区域</span>
+                    </div>
                 </div>
                 <aside id="imageOcrTools" class="image-edit-tools image-ocr-tools" aria-label="OCR 智能改字">
                     <div class="ocr-panel-heading">
@@ -823,19 +892,48 @@
                         </div>
                     </div>
                 </aside>
-                <div id="imageBrushTools" class="image-edit-tools">
-                    <button class="image-edit-btn primary" type="button" data-brush-tool="free" onclick="setBrushTool('free')" title="自由画笔"><i data-lucide="paintbrush" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" data-brush-tool="rect" onclick="setBrushTool('rect')" title="矩形"><i data-lucide="square" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" data-brush-tool="ellipse" onclick="setBrushTool('ellipse')" title="椭圆"><i data-lucide="circle" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" data-brush-tool="arrow" onclick="setBrushTool('arrow')" title="箭头"><i data-lucide="arrow-up-right" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" data-brush-tool="label" onclick="setBrushTool('label')" title="数字标签"><i data-lucide="list-ordered" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" data-brush-tool="text" onclick="setBrushTool('text')" title="文字标签"><i data-lucide="type" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" data-brush-tool="eraser" onclick="setBrushTool('eraser')" title="抹除标注"><i data-lucide="eraser" class="w-4 h-4"></i></button>
-                    <label><span data-i18n="canvas.color">颜色</span> <input id="paintBrushColor" type="color" value="#ff2d55"></label>
-                    <label><span data-i18n="canvas.brushSize">笔刷</span> <input id="paintBrushSize" type="range" min="2" max="80" value="14"></label>
-                    <button id="brushUndoBtn" class="image-edit-btn secondary" type="button" onclick="undoEditDrawing()" title="撤销"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
-                    <button id="brushRedoBtn" class="image-edit-btn secondary" type="button" onclick="redoEditDrawing()" title="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
-                    <button class="image-edit-btn secondary" type="button" onclick="clearEditDrawing()"><i data-lucide="eraser" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
+                <div id="imageBrushTools" class="image-edit-tools image-brush-tools" role="toolbar" aria-label="画笔工具栏">
+                    <div class="edit-tool-seg edit-brush-tool-group" role="group" aria-label="标注工具">
+                        <button class="edit-seg-btn active" type="button" data-brush-tool="free" onclick="setBrushTool('free')" title="自由画笔 (B)" aria-label="自由画笔" aria-pressed="true" aria-keyshortcuts="b"><i data-lucide="paintbrush" aria-hidden="true"></i><span data-i18n="smart.brushToolFree">画笔</span></button>
+                        <button class="edit-seg-btn" type="button" data-brush-tool="rect" onclick="setBrushTool('rect')" title="矩形 (R) · 按住 Shift 画正方形" aria-label="矩形" aria-pressed="false" aria-keyshortcuts="r"><i data-lucide="square" aria-hidden="true"></i><span data-i18n="smart.brushToolRect">矩形</span></button>
+                        <button class="edit-seg-btn" type="button" data-brush-tool="ellipse" onclick="setBrushTool('ellipse')" title="椭圆 (O) · 按住 Shift 画正圆" aria-label="椭圆" aria-pressed="false" aria-keyshortcuts="o"><i data-lucide="circle" aria-hidden="true"></i><span data-i18n="smart.brushToolEllipse">椭圆</span></button>
+                        <button class="edit-seg-btn" type="button" data-brush-tool="arrow" onclick="setBrushTool('arrow')" title="箭头 (A) · 按住 Shift 对齐 45°" aria-label="箭头" aria-pressed="false" aria-keyshortcuts="a"><i data-lucide="arrow-up-right" aria-hidden="true"></i><span data-i18n="smart.brushToolArrow">箭头</span></button>
+                        <span class="edit-seg-sep" aria-hidden="true"></span>
+                        <button class="edit-seg-btn" type="button" data-brush-tool="label" onclick="setBrushTool('label')" title="数字序号 ①②③ (N)" aria-label="数字序号" aria-pressed="false" aria-keyshortcuts="n"><svg class="brush-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M10.5 9.5 12.5 8v8"></path><path d="M10.2 16h4.2"></path></svg><span data-i18n="smart.brushToolLabel">序号</span></button>
+                        <button class="edit-seg-btn" type="button" data-brush-tool="text" onclick="setBrushTool('text')" title="文字标注 (T) · 点击放字，双击编辑，Delete 删除" aria-label="文字标注" aria-pressed="false" aria-keyshortcuts="t"><i data-lucide="type" aria-hidden="true"></i><span data-i18n="smart.brushToolText">文字</span></button>
+                        <button class="edit-seg-btn" type="button" data-brush-tool="eraser" onclick="setBrushTool('eraser')" title="橡皮擦 (E)" aria-label="橡皮擦" aria-pressed="false" aria-keyshortcuts="e"><i data-lucide="eraser" aria-hidden="true"></i><span data-i18n="smart.brushToolEraser">橡皮</span></button>
+                    </div>
+                    <span class="edit-tool-sep" aria-hidden="true"></span>
+                    <div id="brushColorGroup" class="brush-color-group" role="group" aria-label="标注颜色">
+                        <button type="button" class="brush-swatch active" data-brush-color="#ff2d55" style="--swatch:#ff2d55" onclick="setBrushPresetColor('#ff2d55')" title="朱红" aria-label="朱红" aria-pressed="true"></button>
+                        <button type="button" class="brush-swatch" data-brush-color="#f59e0b" style="--swatch:#f59e0b" onclick="setBrushPresetColor('#f59e0b')" title="琥珀橙" aria-label="琥珀橙" aria-pressed="false"></button>
+                        <button type="button" class="brush-swatch" data-brush-color="#10b981" style="--swatch:#10b981" onclick="setBrushPresetColor('#10b981')" title="翡翠绿" aria-label="翡翠绿" aria-pressed="false"></button>
+                        <button type="button" class="brush-swatch" data-brush-color="#2563eb" style="--swatch:#2563eb" onclick="setBrushPresetColor('#2563eb')" title="晴空蓝" aria-label="晴空蓝" aria-pressed="false"></button>
+                        <button type="button" class="brush-swatch is-light" data-brush-color="#ffffff" style="--swatch:#ffffff" onclick="setBrushPresetColor('#ffffff')" title="纯白" aria-label="纯白" aria-pressed="false"></button>
+                        <button type="button" class="brush-swatch is-dark" data-brush-color="#18181b" style="--swatch:#18181b" onclick="setBrushPresetColor('#18181b')" title="墨黑" aria-label="墨黑" aria-pressed="false"></button>
+                        <label id="brushColorCustomWrap" class="brush-color-custom" title="自定义颜色">
+                            <span class="sr-only" data-i18n="canvas.color">颜色</span>
+                            <input id="paintBrushColor" type="color" value="#ff2d55" aria-label="自定义颜色">
+                            <span class="brush-color-custom-swatch" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <span class="edit-tool-sep" aria-hidden="true"></span>
+                    <label class="edit-brush-slider-label brush-size-control" for="paintBrushSize" title="调整大小（快捷键 [ 缩小 / ] 放大）">
+                        <span id="paintBrushSizeLabel" data-i18n="smart.brushSizeStroke">粗细</span>
+                        <span class="edit-brush-dot-wrap" aria-hidden="true"><span id="paintBrushDot" class="edit-brush-dot"></span></span>
+                        <input id="paintBrushSize" class="edit-range-slider" type="range" min="2" max="80" value="14">
+                        <span id="paintBrushSizeValue" class="edit-size-readout">14 px</span>
+                    </label>
+                    <span class="edit-tool-sep" aria-hidden="true"></span>
+                    <div class="edit-history-group" role="group" aria-label="编辑历史">
+                        <button id="brushUndoBtn" class="image-edit-btn secondary edit-icon-btn" type="button" onclick="undoEditDrawing()" title="撤销 (Ctrl+Z)" aria-label="撤销"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
+                        <button id="brushRedoBtn" class="image-edit-btn secondary edit-icon-btn" type="button" onclick="redoEditDrawing()" title="恢复 (Ctrl+Shift+Z)" aria-label="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
+                        <button id="brushClearBtn" class="image-edit-btn secondary edit-clear-btn" type="button" onclick="clearBrushDrawing()" title="清空标注"><i data-lucide="trash-2" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
+                    </div>
+                    <div id="imageBrushStatus" class="edit-mask-status edit-brush-status" role="status" aria-live="polite" data-ready="false">
+                        <span class="edit-mask-status-dot" aria-hidden="true"></span>
+                        <span id="imageBrushHint" class="image-edit-sub" data-i18n="smart.brushTipFree">拖动自由绘制</span>
+                    </div>
                 </div>
                 <aside id="imageCompressTools" class="image-edit-tools image-compress-tools" aria-label="压缩设置">
                     <div class="compress-meta-strip">
@@ -855,7 +953,7 @@
 
                     <div class="compress-section">
                         <div class="compress-field-head">
-                            <label for="imageCompressTarget" class="compress-field-label" data-i18n="smart.compressTarget">目标体积</label>
+                            <label for="imageCompressTarget" class="compress-field-label" data-i18n="smart.compressTarget">体积上限</label>
                             <span id="imageCompressDeltaBadge" class="compress-delta-badge" hidden></span>
                         </div>
                         <div id="imageCompressInputGroup" class="compress-input-group">
@@ -1016,6 +1114,8 @@
                             </div>
                             <div id="smartEditMarkerLayer" aria-label="改图区域"></div>
                             <div id="outpaintFrame" class="outpaint-frame">
+                                <div class="outpaint-guide outpaint-guide-x" aria-hidden="true"></div>
+                                <div class="outpaint-guide outpaint-guide-y" aria-hidden="true"></div>
                                 <div class="outpaint-handle" data-outpaint-handle="top"></div>
                                 <div class="outpaint-handle" data-outpaint-handle="right"></div>
                                 <div class="outpaint-handle" data-outpaint-handle="bottom"></div>
@@ -1059,6 +1159,7 @@
                         <span id="previewLoadingText" data-i18n="smart.previewLoading">正在加载预览…</span>
                         <button id="previewRetryBtn" type="button" data-i18n="smart.previewRetry" hidden>重新加载</button>
                     </div>
+                    <div id="editBrushCursor" class="edit-brush-cursor" aria-hidden="true"></div>
                 </div>
                 <div id="compressStageZoom" class="compress-stage-zoom" role="group" aria-label="预览缩放">
                     <button id="compressZoomOutBtn" type="button" data-i18n-title="smart.compressZoomOut" title="缩小预览" aria-label="缩小预览"><i data-lucide="minus" aria-hidden="true"></i></button>
@@ -1066,6 +1167,13 @@
                     <button id="compressZoomInBtn" type="button" data-i18n-title="smart.compressZoomIn" title="放大预览" aria-label="放大预览"><i data-lucide="plus" aria-hidden="true"></i></button>
                     <span class="compress-zoom-sep" aria-hidden="true"></span>
                     <button id="compressZoomFitBtn" type="button" class="compress-zoom-fit" data-i18n="smart.compressZoomFit" data-i18n-title="smart.compressZoomReset" title="重置为适应窗口">适应</button>
+                </div>
+                <div id="outpaintStageZoom" class="outpaint-stage-zoom" role="group" aria-label="扩图画布缩放">
+                    <button id="outpaintZoomOutBtn" type="button" onclick="zoomImageEditor(-1)" title="缩小画布 (-)" aria-label="缩小画布"><i data-lucide="minus" aria-hidden="true"></i></button>
+                    <button id="outpaintZoomResetBtn" type="button" class="outpaint-zoom-readout" onclick="resetImageEditZoom()" title="适应扩图范围 (0)"><span id="outpaintZoomValue">100%</span></button>
+                    <button id="outpaintZoomInBtn" type="button" onclick="zoomImageEditor(1)" title="放大画布 (+)" aria-label="放大画布"><i data-lucide="plus" aria-hidden="true"></i></button>
+                    <span class="outpaint-zoom-sep" aria-hidden="true"></span>
+                    <button id="outpaintZoomFitBtn" type="button" class="outpaint-zoom-fit" onclick="resetImageEditZoom()" title="适应扩图范围 (0)">适应</button>
                 </div>
                 <div id="gifPreviewBar" class="gif-preview-bar" hidden>
                     <div id="gifPreviewControls" class="gif-preview-controls" hidden>
@@ -1096,63 +1204,99 @@
                         <button id="gifPreviewRetry" class="compare-toggle" type="button" data-i18n="smart.previewRetry" hidden>重新加载</button>
                     </div>
                 </div>
-                <div id="outpaintActionBar" class="outpaint-action-bar" aria-label="扩图参数">
-                    <small class="outpaint-interaction-hint">拖动原图调整位置 · 拖动边框扩展范围 · Alt 拖动边框从中心调整</small>
-                    <button id="outpaintCloseBtn" class="outpaint-close-btn" type="button" title="关闭扩图"><i data-lucide="x"></i></button>
-                    <span class="outpaint-bar-divider" aria-hidden="true"></span>
-                    <div id="outpaintModelControl" class="outpaint-model-control">
-                        <button id="outpaintModelBtn" class="outpaint-bar-btn outpaint-model-trigger" type="button" title="选择扩图模型" aria-haspopup="listbox" aria-expanded="false" aria-controls="outpaintModelMenu">
-                            <i data-lucide="sparkles"></i><span id="outpaintModelLabel">选择模型</span><i data-lucide="chevron-down"></i>
+                <div id="outpaintActionBar" class="outpaint-action-bar" aria-label="扩图生成设置">
+                    <div class="outpaint-compose-row">
+                        <div class="outpaint-prompt-wrap">
+                            <i data-lucide="sparkles" class="outpaint-prompt-icon" aria-hidden="true"></i>
+                            <input id="outpaintPrompt" class="outpaint-prompt" type="text" placeholder="补充扩展画面描述（可选），如：自然延伸桌布材质与柔和自然光" aria-label="扩图描述">
+                            <button id="outpaintPromptClear" class="outpaint-prompt-clear" type="button" title="清空描述" aria-label="清空描述" hidden><i data-lucide="x" aria-hidden="true"></i></button>
+                        </div>
+                        <button id="outpaintRunBtn" class="outpaint-run-btn" type="button" title="开始扩图 (Enter)">
+                            <i data-lucide="expand" class="outpaint-run-icon" aria-hidden="true"></i>
+                            <i data-lucide="loader-2" class="outpaint-run-spinner" aria-hidden="true"></i>
+                            <span id="outpaintRunLabel">开始扩图</span>
                         </button>
-                        <div id="outpaintModelMenu" class="outpaint-model-menu" role="listbox" aria-label="扩图模型">
-                            <div id="outpaintModelOptions"></div>
-                        </div>
                     </div>
-                    <span class="outpaint-bar-divider" aria-hidden="true"></span>
-                    <div id="outpaintSizeControl" class="outpaint-size-control">
-                        <button id="outpaintAutoBtn" class="outpaint-bar-btn outpaint-size-trigger" type="button" title="选择扩图比例" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintSizeMenu"><span id="outpaintRatioLabel">Auto</span><i data-lucide="chevron-down"></i></button>
-                        <div id="outpaintSizeMenu" class="outpaint-size-menu" role="menu" aria-label="扩图比例">
-                            <section class="outpaint-menu-section">
-                                <span class="outpaint-menu-title">比例</span>
-                                <div id="outpaintRatioOptions" class="outpaint-ratio-options" role="listbox" aria-label="扩图比例"></div>
-                            </section>
-                        </div>
-                    </div>
-                    <div id="outpaintResolutionControl" class="outpaint-resolution-control">
-                        <button id="outpaintResolutionBtn" class="outpaint-bar-btn" type="button" title="选择扩图分辨率" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintResolutionMenu"><span id="outpaintResolutionLabel">4K</span><i data-lucide="chevron-down"></i></button>
-                        <div id="outpaintResolutionMenu" class="outpaint-resolution-menu" role="menu" aria-label="扩图分辨率">
-                            <section class="outpaint-menu-section">
-                                <span class="outpaint-menu-title">分辨率</span>
-                                <div class="outpaint-resolution-options" role="group" aria-label="扩图分辨率">
-                                    <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="auto">Auto</button>
-                                    <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="1k">1K</button>
-                                    <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="2k">2K</button>
-                                    <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="4k">4K</button>
+                    <div class="outpaint-params-row">
+                        <div class="outpaint-params-left">
+                            <div id="outpaintModelControl" class="outpaint-popover-control outpaint-model-control">
+                                <button id="outpaintModelBtn" class="outpaint-bar-btn outpaint-model-trigger" type="button" title="选择扩图模型" aria-haspopup="listbox" aria-expanded="false" aria-controls="outpaintModelMenu">
+                                    <i data-lucide="cpu" aria-hidden="true"></i>
+                                    <span class="outpaint-ctrl-k">模型</span>
+                                    <strong id="outpaintModelLabel" class="outpaint-ctrl-v">选择模型</strong>
+                                    <i data-lucide="chevron-down" class="outpaint-caret" aria-hidden="true"></i>
+                                </button>
+                                <div id="outpaintModelMenu" class="outpaint-popover-menu outpaint-model-menu" role="listbox" aria-label="扩图模型">
+                                    <div id="outpaintModelOptions"></div>
                                 </div>
-                            </section>
+                            </div>
+                            <div id="outpaintResolutionControl" class="outpaint-popover-control outpaint-resolution-control">
+                                <button id="outpaintResolutionBtn" class="outpaint-bar-btn" type="button" title="选择扩图输出分辨率" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintResolutionMenu">
+                                    <span class="outpaint-ctrl-k">分辨率</span>
+                                    <strong id="outpaintResolutionLabel" class="outpaint-ctrl-v">4K</strong>
+                                    <i data-lucide="chevron-down" class="outpaint-caret" aria-hidden="true"></i>
+                                </button>
+                                <div id="outpaintResolutionMenu" class="outpaint-popover-menu outpaint-resolution-menu" role="menu" aria-label="扩图分辨率">
+                                    <section class="outpaint-menu-section">
+                                        <span class="outpaint-menu-title">输出分辨率</span>
+                                        <div class="outpaint-resolution-options" role="group" aria-label="扩图分辨率">
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="auto">Auto</button>
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="1k">1K</button>
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="2k">2K</button>
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-resolution="4k">4K</button>
+                                        </div>
+                                        <p class="outpaint-menu-desc">按画布长边等比缩放；Auto 保持原图像素比例输出。</p>
+                                    </section>
+                                </div>
+                            </div>
+                            <div id="outpaintCountControl" class="outpaint-popover-control outpaint-resolution-control">
+                                <button id="outpaintCountBtn" class="outpaint-bar-btn" type="button" title="选择扩图生成张数" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintCountMenu">
+                                    <span class="outpaint-ctrl-k">数量</span>
+                                    <strong id="outpaintCountLabel" class="outpaint-ctrl-v">1 张</strong>
+                                    <i data-lucide="chevron-down" class="outpaint-caret" aria-hidden="true"></i>
+                                </button>
+                                <div id="outpaintCountMenu" class="outpaint-popover-menu outpaint-resolution-menu" role="menu" aria-label="扩图生成张数">
+                                    <section class="outpaint-menu-section">
+                                        <span class="outpaint-menu-title">生成张数</span>
+                                        <div id="outpaintCountOptions" class="outpaint-resolution-options" role="group" aria-label="扩图生成张数"></div>
+                                    </section>
+                                </div>
+                            </div>
+                            <div id="outpaintQualityControl" class="outpaint-popover-control outpaint-resolution-control" hidden>
+                                <button id="outpaintQualityBtn" class="outpaint-bar-btn" type="button" title="选择扩图画质" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintQualityMenu">
+                                    <span class="outpaint-ctrl-k">画质</span>
+                                    <strong id="outpaintQualityLabel" class="outpaint-ctrl-v">自动</strong>
+                                    <i data-lucide="chevron-down" class="outpaint-caret" aria-hidden="true"></i>
+                                </button>
+                                <div id="outpaintQualityMenu" class="outpaint-popover-menu outpaint-resolution-menu" role="menu" aria-label="扩图画质">
+                                    <section class="outpaint-menu-section">
+                                        <span class="outpaint-menu-title">生成画质</span>
+                                        <div class="outpaint-resolution-options" role="group" aria-label="扩图画质">
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-quality="auto">自动</button>
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-quality="low">低</button>
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-quality="medium">中</button>
+                                            <button type="button" class="outpaint-resolution-option" data-outpaint-quality="high">高</button>
+                                        </div>
+                                    </section>
+                                </div>
+                                <select id="outpaintQuality" class="sr-only" tabindex="-1" aria-hidden="true"><option value="auto">自动</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select>
+                            </div>
                         </div>
+                        <span class="outpaint-shortcut-hint" aria-hidden="true"><kbd>Alt</kbd> 中心缩放 · <kbd>空格</kbd> 拖动画布 · <kbd>Enter</kbd> 开始扩图</span>
                     </div>
-                    <div id="outpaintCountControl" class="outpaint-resolution-control">
-                        <button id="outpaintCountBtn" class="outpaint-bar-btn" type="button" title="选择扩图生成张数" aria-haspopup="menu" aria-expanded="false" aria-controls="outpaintCountMenu"><span id="outpaintCountLabel">1 张</span><i data-lucide="chevron-down"></i></button>
-                        <div id="outpaintCountMenu" class="outpaint-resolution-menu" role="menu" aria-label="扩图生成张数">
-                            <section class="outpaint-menu-section">
-                                <span class="outpaint-menu-title">生成张数</span>
-                                <div id="outpaintCountOptions" class="outpaint-resolution-options" role="group" aria-label="扩图生成张数"></div>
-                            </section>
-                        </div>
-                    </div>
-                    <div class="outpaint-scale-group" role="group" aria-label="扩图倍数">
-                        <button type="button" class="outpaint-scale-btn" data-outpaint-scale="1.5">1.5x</button>
-                        <button type="button" class="outpaint-scale-btn" data-outpaint-scale="2">2x</button>
-                        <button type="button" class="outpaint-scale-btn" data-outpaint-scale="3">3x</button>
-                    </div>
-                    <button id="outpaintResetBtn" class="outpaint-bar-btn" type="button" title="按当前比例与倍数重置范围，并居中原图">重置范围</button>
-                    <select id="outpaintQuality" class="outpaint-bar-btn" aria-label="扩图质量" title="扩图质量，以模型支持为准"><option value="auto">自动质量</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select>
-                    <input id="outpaintPrompt" class="outpaint-prompt" type="text" placeholder="扩图描述（可选）" aria-label="扩图描述">
-                    <button id="outpaintRunBtn" class="outpaint-run-btn" type="button" title="开始扩图"><i data-lucide="play"></i></button>
                 </div>
                 <div class="image-edit-actions">
-                    <span id="imageEditZoomLabel" style="color:#94a3b8;font-size:11px;font-weight:800;padding:0 4px;margin-right:auto;cursor:pointer;user-select:none" title="双击重置缩放" ondblclick="resetImageEditZoom()">100%</span>
+                    <div id="imageEditFooterLeft" class="image-edit-footer-left">
+                        <div id="imageEditZoomGroup" class="image-edit-zoom-group" role="group" aria-label="画布缩放">
+                            <button id="imageEditZoomOutBtn" type="button" onclick="zoomImageEditor(-1)" title="缩小 (-)" aria-label="缩小"><i data-lucide="minus" aria-hidden="true"></i></button>
+                            <span id="imageEditZoomLabel" class="image-edit-zoom-readout" role="button" tabindex="0" title="点击适应窗口 (0)" onclick="resetImageEditZoom()" ondblclick="resetImageEditZoom()">100%</span>
+                            <button id="imageEditZoomInBtn" type="button" onclick="zoomImageEditor(1)" title="放大 (+)" aria-label="放大"><i data-lucide="plus" aria-hidden="true"></i></button>
+                            <span class="image-edit-zoom-sep" aria-hidden="true"></span>
+                            <button id="imageEditZoomFitBtn" type="button" class="image-edit-zoom-fit" onclick="resetImageEditZoom()" title="适应窗口 (0)" data-i18n="smart.compressZoomFit">适应</button>
+                        </div>
+                        <span id="imageEditMetaInfo" class="image-edit-meta-info" aria-live="polite"></span>
+                        <span id="imageEditShortcutHint" class="image-edit-shortcut-hint"></span>
+                    </div>
                     <div id="videoFrameTools" class="video-frame-tools" style="display:none">
                         <button class="image-edit-btn secondary" type="button" onclick="exportVideoFrame('first')"><i data-lucide="skip-back" class="w-4 h-4"></i><span>导出首帧</span></button>
                         <button class="image-edit-btn primary" type="button" onclick="exportVideoFrame('current')"><i data-lucide="image-down" class="w-4 h-4"></i><span>导出当前帧</span></button>
@@ -1220,9 +1364,9 @@
     <script src="/static/js/smart-drawing-board-node.js?v=1.0.21.1790491245&drawing-ratio=2026.09.27.2"></script>
     <script src="/static/js/smart-canvas-data-video.js?v=1.0.21.1794192428&v=1.0.21&connect-types=3&product-retouch-node=2026.11.03.1"></script>
 <script src="/static/js/generation-notifications.js?v=1.0.21.1787131165"></script>
-<script src="/static/js/xiaomei-dispatch-kernel.js?v=1.0.21.1794194822"></script>
+<script src="/static/js/xiaomei-dispatch-kernel.js?v=1.0.21.1796372693"></script>
 <script src="/static/js/xiaomei-api-errors.js?v=1.0.21.1796203348&zh-errors=3"></script>
-<script src="/static/js/image-task-client.js?v=1.0.21.1794542393&xmDispatch=1"></script>
+<script src="/static/js/image-task-client.js?v=1.0.21.1796372804&xmDispatch=1"></script>
     <script src="/static/js/canvas-editor-core.js?v=1.0.21.1794542393&clipboard=1"></script>
       <script src="/static/js/outpaint-geometry.js?v=1.0.21.1790090615"></script>
       <link rel="stylesheet" href="/static/css/workflow-save-dialog.css?v=1.0.21.1791355337">
@@ -1243,12 +1387,12 @@
        <script src="/static/js/smart-canvas-prompt-library.js?v=1.0.21.1795418108&scoped-delete=1&prompt-shortcut=1"></script>
        <script src="/static/js/smart-canvas-panorama.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-gif-preview.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas-preview.js?v=1.0.21.1794542393&integrated=1"></script>
+       <script src="/static/js/smart-canvas-preview.js?v=1.0.21.1796346773&integrated=1&image-editor-ux=1"></script>
        <script src="/static/js/xiaomei-image-edit-geometry.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/classic-canvas-grid.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-grid.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/classic-canvas-annotations.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas-image-editor.js?v=1.0.21.1796301517&crop-status=1&image-compress=3"></script>
+       <script src="/static/js/classic-canvas-annotations.js?v=1.0.21.1796351546&image-editor-ux=2"></script>
+       <script src="/static/js/smart-canvas-image-editor.js?v=1.0.21.1796370699&crop-status=1&image-compress=3&image-editor-ux=1&outpaint-ux=1"></script>
        <script src="/static/js/smart-canvas-outpaint.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-ocr.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/smart-canvas-run-graph.js?v=1.0.21.1794542393&ancestors=1"></script>
@@ -1279,7 +1423,7 @@
        <script src="/static/js/smart-canvas-groups.js?v=1.0.21.1795665025&ungroup-layout=2026.11.23.1&adaptive-grid-resize=2026.11.26.1"></script>
        <script src="/static/js/smart-canvas-workflow-params.js?v=1.0.21.1794542393"></script>
        <script src="/static/js/canvas-engine-gray.js?v=1.0.21.1794542393"></script>
-       <script src="/static/js/smart-canvas.js?v=1.0.21.1796302420&zh-errors=3&image-content-block=1&seedream-55-presets=1&nano-banana-21-ratios=1&image-request-error=1&brush-output=1&create-menu-compact=2026.11.23.1&ungroup-layout=2026.11.23.1&generation-edit=2026.11.23.1&drop-preview=2026.11.23.1&image-reverse=2026.11.24.1&detail-slice=2026.11.23.1&preview-fallback=1&crop-status=1&video-6789=2026.11.30.1&v=1.0.21&batch-copy-links=2026.11.05.1&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&commerce-plan-hint=2026.11.26.1&sku=2026.11.03.11&template-start=2026.11.02.1&batch-remove=2026.11.02.1&batch-replan=2026.11.03.1&batch-font=2026.11.03.1&prompt-edit=2026.11.03.1&batch-link=2026.11.03.1&product-retouch-node=2026.11.04.4&compare-slider=2026.11.04.1&replica=2026.11.05.3&comfy-run-status=2026.11.04.1&batch-preview-nav=2026.11.04.1&batch-order=2026.11.04.1&image-result-recovery=2026.11.23.1&batch-stop=2026.11.05.1&gif-output=2026.11.06.1&svg-output=2026.11.06.1&batch-text-model=2026.11.05.1&agent-text-model=2026.11.05.1&batch-main-copy=2026.11.05.1&batch-copy-follow=2026.11.13.1&batch-task-resume=1&source-ratio=2026.11.13.1&repair-node=2026.11.06.1&ai-render-roles=2026.11.06.1&group-batch=2026.11.06.1&xmViewportKernel=1&xmNodes=1&xmHistory=1&xmDocument=1&xmDispatch=1&loop-editor=1&node-drop=1&parameter-controls=1&generation-references=1&thumbnails=1&thumbnail-gestures=1&connection-eraser=1&thumbnail-drag=1&prompt-content=1&prompt-execution=1&prompt-node=1&agent-execution=1&prompt-mentions=1&text-fields=1&card-events=1&node-media=1&groups=1&workflow-params=1&asset-inbox=1&video-cancel=2026.11.13.1&video-caps=2026.11.13.1&integrated=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&replica-secondary=2&replica-progress=1&adaptive-grid-resize=2026.11.26.1&pan-text-focus=2026.12.02.1&upstream-ref-order=2&image-file-size=1&image-compress=3&result-badges=2"></script>
+       <script src="/static/js/smart-canvas.js?v=1.0.21.1796865154&zh-errors=3&image-content-block=1&seedream-55-presets=1&nano-banana-21-ratios=1&soonstudio-parameters=1&nano-banana-3-8k=1&image-request-error=1&brush-output=1&create-menu-compact=2026.11.23.1&ungroup-layout=2026.11.23.1&generation-edit=2026.11.23.1&drop-preview=2026.11.23.1&image-reverse=2026.11.24.1&detail-slice=2026.11.23.1&preview-fallback=1&crop-status=1&video-6789=2026.11.30.1&v=1.0.21&batch-copy-links=2026.11.05.1&batch-settings=2026.11.04.1&product-protection=2026.11.03.1&commerce-plan-hint=2026.11.26.1&sku=2026.11.03.11&template-start=2026.11.02.1&batch-remove=2026.11.02.1&batch-replan=2026.11.03.1&batch-font=2026.11.03.1&prompt-edit=2026.11.03.1&batch-link=2026.11.03.1&product-retouch-node=2026.11.04.4&compare-slider=2026.11.04.1&replica=2026.11.05.3&comfy-run-status=2026.11.04.1&batch-preview-nav=2026.11.04.1&batch-order=2026.11.04.1&image-result-recovery=2026.11.23.1&batch-stop=2026.11.05.1&gif-output=2026.11.06.1&svg-output=2026.11.06.1&batch-text-model=2026.11.05.1&agent-text-model=2026.11.05.1&batch-main-copy=2026.11.05.1&batch-copy-follow=2026.11.13.1&batch-task-resume=1&source-ratio=2026.11.13.1&repair-node=2026.11.06.1&ai-render-roles=2026.11.06.1&group-batch=2026.11.06.1&xmViewportKernel=1&xmNodes=1&xmHistory=1&xmDocument=1&xmDispatch=1&loop-editor=1&node-drop=1&parameter-controls=1&generation-references=1&thumbnails=1&thumbnail-gestures=1&connection-eraser=1&thumbnail-drag=1&prompt-content=1&prompt-execution=1&prompt-node=1&agent-execution=1&prompt-mentions=1&text-fields=1&card-events=1&node-media=1&groups=1&workflow-params=1&asset-inbox=1&video-cancel=2026.11.13.1&video-caps=2026.11.13.1&integrated=1&prompt-shortcut=1&no-toolbar-prompt-case=1&custom-output-size=1&replica-secondary=2&replica-progress=1&adaptive-grid-resize=2026.11.26.1&pan-text-focus=2026.12.02.1&upstream-ref-order=2&image-file-size=1&image-compress=4&result-badges=2&image-editor-ux=2&outpaint-ux=1&collab-visibility=1"></script>
     <link rel="stylesheet" href="/static/css/smart-detail-slice.css?v=1.0.21.1795424924">
     <script src="/static/js/smart-detail-slice.js?v=1.0.21.1795756693"></script>
     <link rel="stylesheet" href="/static/css/smart-image-vectorizer.css?v=1.0.21.1794192428">
