@@ -42,6 +42,7 @@ files:
   - "!**/user_data{,/**}"
   - "!**/history.json"
   - "!**/logs{,/**}"
+  - bundled/win-api/Lib/site-packages/opentelemetry/logs{,/**}
   - "!**/output{,/**}"
   - "!**/storage{,/**}"
   - "!**/data/canvases{,/**}"
