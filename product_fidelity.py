@@ -29,12 +29,18 @@ PRODUCT_GEOMETRIES = dict(plane='矩形／方形平面', circle='圆形平面', 
 
 
 def capabilities(provider, model, protocol, request_mode, transport_limit=16):
-    """Declare exact known IDs; channel aliases keep their actual submitted ID."""
+    """Recognize image editing model families and preserve the catalog ID."""
     name = str(model).lower().removeprefix('models/')
-    google = bool(re.match(r'gemini-(?:2\.5-flash-image|3-pro-image|3\.1-flash(?:-lite)?-image|nano-banana-2\.1)(?:-preview)?$', name))
-    alias = name in {'nano-banana', 'nano-banana-pro', 'nano-banana-2', 'nano-banana-2.1'}
+    gemini_name = name.removesuffix('-preview')
+    banana_version = r'nano-banana-\d+(?:\.\d+)*'
+    google = bool(re.fullmatch(
+        rf'gemini-(?:\d+(?:\.\d+)*-(?:pro|flash(?:-lite)?)-image|{banana_version})', gemini_name,
+    ))
+    alias = name in {'nano-banana', 'nano-banana-pro'} or bool(re.fullmatch(banana_version, gemini_name))
     gpt_fixed_1k = name in {'gpt-image-2-1k', 'gpt-image-2-all', 'gpt-image-2.5-1k'}
-    gpt = gpt_fixed_1k or bool(re.match(r'gpt-image-2(?:\.[56]-(?:flare|sunburst))?(?:-\d{4}-\d{2}-\d{2}|-high|-medium)?$', name))
+    gpt = gpt_fixed_1k or bool(re.fullmatch(
+        r'gpt-image-2(?:\.\d+-(?:flare|sunburst))?(?:-\d{4}-\d{2}-\d{2}|-high|-medium)?', name,
+    ))
     seedream = (
         bool(re.match(r'(?:doubao-)?seedream-(?:[4-9](?:[.-]\d+)?(?:-[a-z0-9]+)*)$', name))
         and not re.search(r'(?:^|-)t2i(?:-|$)', name)
@@ -53,9 +59,10 @@ def capabilities(provider, model, protocol, request_mode, transport_limit=16):
         'volcengine-images', 'apimart-images', 'openai-json', 'openai-responses',
     }
     supported = known_route and (gpt or google or alias or seedream)
-    legacy = name in {'gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'nano-banana'}
-    ratios = RATIOS + ['1:4', '4:1', '1:8', '8:1'] if name.removesuffix('-preview') in {
-        'gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'nano-banana-2', 'nano-banana-2.1',
+    legacy = gemini_name == 'gemini-2.5-flash-image' or name == 'nano-banana'
+    ratios = RATIOS + ['1:4', '4:1', '1:8', '8:1'] if gemini_name in {
+        'gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3',
+        'nano-banana-2', 'nano-banana-2.1', 'nano-banana-3',
     } else RATIOS
     lite = 'lite' in name
     pro = 'pro' in name
@@ -64,7 +71,7 @@ def capabilities(provider, model, protocol, request_mode, transport_limit=16):
     # Alias/version and proxy limits are not official limits. Stay within a
     # conservative application budget until the channel is independently probed.
     budget = min(transport_limit, limit or (3 if legacy or alias else 1))
-    gpt_next = gpt and ('2.5' in name or '2.6' in name)
+    gpt_next = gpt and name.startswith(('gpt-image-2.5-', 'gpt-image-2.6-'))
     output_sizes = (['1K'] if legacy or lite else ['1K', '2K', '4K']) if google or alias else (
         ['1K'] if gpt_fixed_1k else ['auto', 'pixel-dimensions']
     )

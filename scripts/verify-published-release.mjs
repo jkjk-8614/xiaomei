@@ -74,7 +74,7 @@ let latest;
 for (let attempt = 0; attempt < 6; attempt += 1) {
   try {
     latest = await api('releases/latest');
-    const response = await fetch(`https://github.com/${repository}/releases/latest/download/update.json`, { headers: { 'user-agent': 'Xiaomei-release-verification' } });
+    const response = await fetch(`https://github.com/${repository}/releases/latest/download/update.json?revision=${manifest.buildRevision}&attempt=${attempt}`, { headers: { 'user-agent': 'Xiaomei-release-verification' } });
     if (!response.ok) throw new Error(`更新清单下载 HTTP ${response.status}`);
     remoteManifest = JSON.parse(await response.text());
     if (latest.tag_name === tag && remoteManifest.version === manifest.version && remoteManifest.buildRevision === manifest.buildRevision) break;

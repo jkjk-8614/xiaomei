@@ -7,7 +7,9 @@ import { refreshReleaseSnapshot, verifySourceSnapshot } from './current-source-s
 const repository = 'jkjk-8614/xiaomei';
 const releasePattern = /^v1\.(\d{2})$/;
 const requiredAssets = [/Windows-x64\.exe$/, /macOS-arm64\.zip$/, /^update\.json$/];
-const dryRun = process.argv.includes('--dry-run');
+const args = process.argv.slice(2);
+const dryRun = args.includes('--dry-run');
+const republish = args.find((arg) => arg.startsWith('--republish='))?.slice('--republish='.length);
 await verifySourceSnapshot({ checkLocal: true });
 
 function githubToken() {
@@ -77,13 +79,16 @@ releases.sort((a, b) => Number(releasePattern.exec(b.tag_name)[1]) - Number(rele
 const latest = releases[0];
 const remotePatch = Number(releasePattern.exec(latest.tag_name)[1]);
 const latestComplete = !latest.draft && await completedByWorkflow(latest);
-const targetPatch = latestComplete ? remotePatch + 1 : remotePatch;
+if (republish !== undefined && (republish !== latest.tag_name || latest.draft || localPatch !== remotePatch)) {
+  throw new Error(`重新发布的标签必须与本地和最新正式 Release 一致：${latest.tag_name}`);
+}
+const targetPatch = republish || !latestComplete ? remotePatch : remotePatch + 1;
 if (localPatch > targetPatch) throw new Error(`本地版本 1.0.${localPatch} 超过待发布版本 1.0.${targetPatch}，请先核对失败的发布`);
 if (targetPatch > 99) throw new Error('显示版本已超过 v1.99，请先确定下一段版本规则');
 const version = `1.0.${targetPatch}`;
 const displayVersion = `1.${String(targetPatch).padStart(2, '0')}`;
 const tag = `v${displayVersion}`;
-const retry = localPatch === targetPatch && (!latestComplete || latest.tag_name !== tag);
+const retry = republish || (localPatch === targetPatch && (!latestComplete || latest.tag_name !== tag));
 
 pkg.version = version;
 pkg.displayVersion = displayVersion;
@@ -104,4 +109,4 @@ if (!dryRun) {
   ]);
   await refreshReleaseSnapshot(['static/update-notes.json']);
 }
-console.log(`${dryRun ? '预演' : retry ? '重试' : '准备'} ${tag}：软件显示 v${displayVersion}，内部版本 ${version}${dryRun ? (retry ? '（当前版本重试）' : '（下一正式版本）') : ''}`);
+console.log(`${dryRun ? '预演' : republish ? '重新发布' : retry ? '重试' : '准备'} ${tag}：软件显示 v${displayVersion}，内部版本 ${version}${dryRun ? (retry ? '（当前版本重试）' : '（下一正式版本）') : ''}`);

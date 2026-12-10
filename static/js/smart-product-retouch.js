@@ -6,7 +6,12 @@ const PRODUCT_RETOUCH_DEFAULT_RESOLUTION = '4k';
 let productRetouchOptionsRequest = null;
 
 function productRetouchOptions(){
-    if(!productRetouchOptionsRequest)productRetouchOptionsRequest=XiaomeiImageTaskClient.requestJson('/api/product-retouch/options',{requestInit:{cache:'no-store'}}).catch(error=>{productRetouchOptionsRequest=null;throw error;});
+    if(!productRetouchOptionsRequest){
+        const request=XiaomeiImageTaskClient.requestJson('/api/product-retouch/options',{requestInit:{cache:'no-store'}}).finally(()=>{
+            if(productRetouchOptionsRequest===request)productRetouchOptionsRequest=null;
+        });
+        productRetouchOptionsRequest=request;
+    }
     return productRetouchOptionsRequest;
 }
 function productRetouchStateCurrent(state){return canvasId===state.canvasId && productRetouchSessions.get(state.nodeId)===state && state.panel?.isConnected;}
@@ -228,7 +233,7 @@ function bindProductRetouchNode(el,node){
     };
     panel.querySelector('[data-pr-model]').onchange=e=>{state.modelKey=e.target.value;productRetouchSyncResolutions(state);productRetouchRefresh(state);};
     panel.querySelector('[data-pr-resolution]').onchange=e=>state.resolution=e.target.value;
-    panel.querySelector('[data-pr-model-retry]').onclick=()=>{productRetouchOptionsRequest=null;void initializeProductRetouchNodeModels(state);};
+    panel.querySelector('[data-pr-model-retry]').onclick=()=>void initializeProductRetouchNodeModels(state);
     panel.querySelector('[data-pr-start]').onclick=()=>void runProductRetouchNode(node);
     panel.querySelector('[data-pr-recover]').onclick=()=>void recoverProductRetouchSubmissions(false,productRetouchPendingOutputs(state).map(output=>output.id));
     panel.querySelectorAll('[data-pr-add],[data-pr-replace]').forEach(button=>{
@@ -260,11 +265,15 @@ function bindProductRetouchNode(el,node){
     void initializeProductRetouchNodeModels(state);
 }
 async function initializeProductRetouchNodeModels(state){
+    if(!productRetouchStateCurrent(state))return;
     const panel=state.panel;
+    const request=productRetouchOptions();
+    state.modelsRequest=request;
+    const isCurrent=()=>productRetouchStateCurrent(state)&&state.panel===panel&&state.modelsRequest===request;
     state.modelsLoading=true;state.modelsError=false;productRetouchRefresh(state);
     try{
-        const response=await productRetouchOptions();
-        if(!productRetouchStateCurrent(state)||state.panel!==panel)return;
+        const response=await request;
+        if(!isCurrent())return;
         state.models=response.models||[];
         const selectedKey=state.node.retouchSelection?.modelKey||state.modelKey;
         const preferred=state.models.findIndex(m=>`${m.provider_id}:${m.model}`===selectedKey || (!selectedKey&&m.provider_id===settings.provider_id&&m.model===settings.model));
@@ -275,8 +284,8 @@ async function initializeProductRetouchNodeModels(state){
         productRetouchSyncOptions(state);productRetouchSyncResolutions(state);
         if(state.models.length&&!state.submitting)persistProductRetouchInputs(state);
         productRetouchMessage(state,state.models.length?'':'请先在 API 设置中配置支持参考图编辑的图片模型',!state.models.length);
-    }catch(error){if(productRetouchStateCurrent(state)&&state.panel===panel){state.modelsError=true;productRetouchMessage(state,`无法读取模型：${error.message}，请重新读取`,true);}}
-    finally{if(productRetouchStateCurrent(state)&&state.panel===panel){state.modelsLoading=false;productRetouchRefresh(state);}}
+    }catch(error){if(isCurrent()){state.modelsError=true;productRetouchMessage(state,`无法读取模型：${error.message}，请重新读取`,true);}}
+    finally{if(isCurrent()){state.modelsRequest=null;state.modelsLoading=false;productRetouchRefresh(state);}}
 }
 function productRetouchSyncModels(state){
     const model=state.models[Number(state.modelKey)],d=state.panel;

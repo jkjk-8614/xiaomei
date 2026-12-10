@@ -1533,19 +1533,16 @@ try:
     )
 except (TypeError, ValueError):
     COMMERCE_CHAT_STREAM_TIMEOUT = 300.0
-# 商品分析聊天先限制“等到模型开口”的时间。视觉模型可能在真正输出前做较长
-# 的图片预处理；超过这个时间继续空等只会让右侧面板看起来像卡死，用户也无法
-# 判断是本地准备慢还是上游模型没有接住请求。
+# 首段文字默认与后续输出共用流式请求的总预算。显式配置时可提前结束等待。
 try:
-    COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT = max(
-        20.0,
-        min(
-            COMMERCE_CHAT_STREAM_TIMEOUT,
-            float(os.getenv("COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT", "60")),
-        ),
-    )
+    _commerce_first_token_timeout = float(os.getenv("COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT", "0"))
 except (TypeError, ValueError):
-    COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT = min(COMMERCE_CHAT_STREAM_TIMEOUT, 60.0)
+    _commerce_first_token_timeout = 0.0
+COMMERCE_CHAT_FIRST_TOKEN_TIMEOUT = (
+    max(20.0, _commerce_first_token_timeout)
+    if 0 < _commerce_first_token_timeout < COMMERCE_CHAT_STREAM_TIMEOUT
+    else None
+)
 # 聊天请求幂等，可以对上游在返回响应前断开的情况做一次轻量重试；超时不重试，
 # 避免把用户已经等待的时间再完整放大一倍。
 CHAT_AGENT_RETRIES = max(0, min(1, int(os.getenv("CHAT_AGENT_RETRIES", "1"))))

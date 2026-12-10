@@ -89,8 +89,8 @@
   "files": [
     {
       "path": "API/.env.example",
-      "sourceSha256": "048cb71daafed3f64a90e28ecb523f0e58469433eaf5055da36ef39ff9d1aac3",
-      "releaseSha256": "048cb71daafed3f64a90e28ecb523f0e58469433eaf5055da36ef39ff9d1aac3"
+      "sourceSha256": "1be7e9880f833abc512d28c020db1dae31042149cf3581cb8d98ea4803d9f892",
+      "releaseSha256": "1be7e9880f833abc512d28c020db1dae31042149cf3581cb8d98ea4803d9f892"
     },
     {
       "path": "ComfyUI/integration/__init__.py",
@@ -739,8 +739,8 @@
     },
     {
       "path": "main.py",
-      "sourceSha256": "9cde6040d270f1a3e7e3a1c4d48353cc02e75ee317e2ecfa472718226f915924",
-      "releaseSha256": "9cde6040d270f1a3e7e3a1c4d48353cc02e75ee317e2ecfa472718226f915924"
+      "sourceSha256": "5d00093d36716a0d0e65429710300428781571a0d6a4df0a51c94ed92d214165",
+      "releaseSha256": "5d00093d36716a0d0e65429710300428781571a0d6a4df0a51c94ed92d214165"
     },
     {
       "path": "mcp_settings.py",
@@ -814,8 +814,8 @@
     },
     {
       "path": "product_fidelity.py",
-      "sourceSha256": "7074bccb01228566f173d3c1e1a11fa5311e1d94f3322ca88e0fdd4632b00f99",
-      "releaseSha256": "7074bccb01228566f173d3c1e1a11fa5311e1d94f3322ca88e0fdd4632b00f99"
+      "sourceSha256": "611e53f259140bbe4c2ecf212600b60e55ebf3bd25698a95279e259d12bda21b",
+      "releaseSha256": "611e53f259140bbe4c2ecf212600b60e55ebf3bd25698a95279e259d12bda21b"
     },
     {
       "path": "product_retouch.py",
@@ -2119,8 +2119,8 @@
     },
     {
       "path": "static/js/smart-product-retouch.js",
-      "sourceSha256": "ab2c32dc8621a739a44840419a6c39e05b843fcb7f2f57b39e9ee50ede4ce439",
-      "releaseSha256": "ab2c32dc8621a739a44840419a6c39e05b843fcb7f2f57b39e9ee50ede4ce439"
+      "sourceSha256": "1b4fd1f14efa2abaf322ac1c3021a35d0d731cb2d34e2cc65e473626b0d64101",
+      "releaseSha256": "1b4fd1f14efa2abaf322ac1c3021a35d0d731cb2d34e2cc65e473626b0d64101"
     },
     {
       "path": "static/js/studio-api-image.js",
@@ -2334,8 +2334,8 @@
     },
     {
       "path": "static/smart-canvas.html",
-      "sourceSha256": "f7de181d966a4386057ca984d1de83376366695f1589e71dd099dc8657cf0029",
-      "releaseSha256": "f7de181d966a4386057ca984d1de83376366695f1589e71dd099dc8657cf0029"
+      "sourceSha256": "0cee8d71157262b21fdb4014d5070f2a2786264f39920839dce68bc696555617",
+      "releaseSha256": "0cee8d71157262b21fdb4014d5070f2a2786264f39920839dce68bc696555617"
     },
     {
       "path": "static/sw.js",

@@ -282,6 +282,17 @@ jobs:
           if [ -n "$release_id" ]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"
           fi
+      - name: Move the existing release to draft before replacing assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\" and (.draft | not)) | .id")
+          if [ -n "$release_id" ]; then
+            is_draft=$(gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=true --jq .draft)
+            [ "$is_draft" = true ] || { echo 'Cannot move current Release to draft before replacing assets'; exit 1; }
+          fi
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
